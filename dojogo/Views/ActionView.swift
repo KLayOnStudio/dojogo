@@ -6,6 +6,8 @@ struct ActionView: View {
     @Environment(\.dismiss) var dismiss
     @State private var showReport = false
     @State private var countdownDone = false
+    @State private var showCollection = false   // hotaru catch scene between Yame and the report
+    @State private var hotaruResult: ReportView.HotaruResult?
 
     private func isPreSessionPhase(_ phase: CueManager.Phase) -> Bool {
         switch phase {
@@ -46,7 +48,16 @@ struct ActionView: View {
 
                 // Guided session overlays (green flash, zanshin fill, countdown)
                 if let cueManager = gameViewModel.cueManager {
-                    GuidedSessionOverlays(cueManager: cueManager)
+                    GuidedSessionOverlays(
+                        cueManager: cueManager,
+                        isCollecting: showCollection,
+                        onAllCollected: { caught in
+                            let userId = authViewModel.currentUser?.id ?? "guest"
+                            let total = LocalStorageService.shared.addHotaru(caught, for: userId)
+                            hotaruResult = .init(caught: caught, total: total)
+                            showReport = true
+                        }
+                    )
                 }
 
                 // UI Overlay
@@ -128,6 +139,9 @@ struct ActionView: View {
                             .padding(.bottom, 40)
                     }
                 }
+                .opacity(showCollection ? 0 : 1)
+                .allowsHitTesting(!showCollection)
+                .animation(.easeOut(duration: 0.6), value: showCollection)
             }
         }
         .onAppear {
@@ -148,11 +162,15 @@ struct ActionView: View {
         }
         .onChange(of: gameViewModel.isSessionActive) { isActive in
             if !isActive && gameViewModel.currentSession != nil {
-                showReport = true
+                if (gameViewModel.cueManager?.hotaruTrigger ?? 0) > 0 {
+                    showCollection = true
+                } else {
+                    showReport = true
+                }
             }
         }
         .fullScreenCover(isPresented: $showReport) {
-            ReportView(session: gameViewModel.currentSession!)
+            ReportView(session: gameViewModel.currentSession!, hotaru: hotaruResult)
                 .environmentObject(authViewModel)
                 .environmentObject(gameViewModel)
                 .onDisappear {

@@ -3,6 +3,12 @@ import Charts
 
 struct ReportView: View {
     let session: Session
+    var hotaru: HotaruResult? = nil   // set when hotaru were formed this session
+
+    struct HotaruResult {
+        let caught: Int
+        let total: Int
+    }
     @EnvironmentObject var authViewModel: AuthViewModel
     @EnvironmentObject var gameViewModel: GameViewModel
     @Environment(\.dismiss) var dismiss
@@ -19,6 +25,8 @@ struct ReportView: View {
     @State private var issueReason: IssueReason = .phoneSlipped
     @State private var otherReasonText: String = ""
     @State private var isEditingSwings = false
+
+    private static let hotaruLime = Color(red: 0.85, green: 1.0, blue: 0.25)
 
     enum SessionQuality: String, CaseIterable {
         case good = "Good session"
@@ -82,6 +90,25 @@ struct ReportView: View {
 
                         Divider()
                             .background(Color.white.opacity(0.3))
+
+                        // Hotaru caught this session (+ running total)
+                        if let hotaru {
+                            HStack {
+                                Text("HOTARU:")
+                                    .font(.pixelifyBodyBold)
+                                    .foregroundColor(.white)
+                                Spacer()
+                                Text("+\(hotaru.caught)")
+                                    .font(.pixelify(size: 20, weight: .bold))
+                                    .foregroundColor(Self.hotaruLime)
+                                Text("(\(hotaru.total) TOTAL)")
+                                    .font(.pixelify(size: 14, weight: .regular))
+                                    .foregroundColor(.white.opacity(0.6))
+                            }
+
+                            Divider()
+                                .background(Color.white.opacity(0.3))
+                        }
 
                         // Current Streak (hidden for guests)
                         if !authViewModel.isGuest {

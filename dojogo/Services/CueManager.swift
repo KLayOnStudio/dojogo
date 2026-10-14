@@ -2,11 +2,11 @@
 // DojoGo - Guided session cue state machine
 //
 // Flow:
-//   1. Countdown: "3 → 2 → 1 → Men!" with beep + green flash
+//   1. Countdown: "3 → 2 → 1" with beep + green flash, then "Men!" with beep + warm light
 //   2. User swings — swing detected by SwingDetector
 //   3. Swing ends → display "ZANSHIN" (hold position)
 //   4. After fixed pause → display "RESET" (return to kamae)
-//   5. After fixed pause → "Men!" with beep + green flash → back to step 2
+//   5. After fixed pause → "Men!" with beep + warm light → back to step 2
 //
 // Publishes state for SwiftUI overlays via @Published properties.
 
@@ -40,6 +40,12 @@ final class CueManager: ObservableObject {
 
     @Published private(set) var phase: Phase = .idle
     @Published private(set) var showGreenFlash: Bool = false
+    /// Increments on each Men! cue; drives the warm light overlay.
+    @Published private(set) var warmLightTrigger: Int = 0
+    /// Increments when a swing lands inside the cue window; scatters the light into embers.
+    @Published private(set) var properSwingTrigger: Int = 0
+    /// Increments each time the proper-swing streak reaches `hotaruStreak`; embers gather into a hotaru.
+    @Published private(set) var hotaruTrigger: Int = 0
     @Published private(set) var curtainProgress: CGFloat = 0
     @Published private(set) var curtainDirection: CurtainDirection = .bottomToTop
 
@@ -60,6 +66,9 @@ final class CueManager: ObservableObject {
         var curtainMaxFillSec: Double = 3.0       // max wait for user to settle
         var settledEnergyThreshold: Double = 2.0  // motion energy below this = settled
         var greenFlashDurationSec: Double = 0.3
+        var warmLightFadeSec: Double = 2.0     // warm light dims out over this on each Men! cue
+        var swingWindowSec: Double = 3.0       // swing must end within this after Men! to count as proper
+        var hotaruStreak: Int = 3              // consecutive proper swings to form a hotaru
         var menDisplaySec: Double = 0.8        // how long "Men!" stays on screen
         var earlySwingDisplaySec: Double = 1.0 // how long "WAIT FOR CUE" shows
         var maxConsecutiveFalseStarts: Int = 3  // abandon guidance after this many in a row
@@ -78,6 +87,8 @@ final class CueManager: ObservableObject {
     private var stopped = false
     private var consecutiveFalseStarts: Int = 0
     private var pendingCueTask: Task<Void, Never>?
+    private var lastMenCueUptime: TimeInterval?
+    private var properStreak: Int = 0
 
     init(clock: SessionClock, logger: CueEventLogger, config: Config = Config()) {
         self.clock = clock
@@ -146,6 +157,18 @@ final class CueManager: ObservableObject {
 
         // Normal flow: proper swing after Men! cue (or during Men! display = fast reaction)
         consecutiveFalseStarts = 0
+        if let cueAt = lastMenCueUptime,
+           ProcessInfo.processInfo.systemUptime - cueAt <= config.swingWindowSec {
+            properSwingTrigger += 1
+            properStreak += 1
+            if properStreak >= config.hotaruStreak {
+                properStreak = 0
+                hotaruTrigger += 1
+            }
+        } else {
+            properStreak = 0
+        }
+        lastMenCueUptime = nil
         startPostSwingSequence()
     }
 
@@ -155,6 +178,7 @@ final class CueManager: ObservableObject {
         pendingCueTask = nil
 
         consecutiveFalseStarts += 1
+        properStreak = 0
 
         // Log as false start with negative reaction time marker
         logger.log(
@@ -252,7 +276,8 @@ final class CueManager: ObservableObject {
             soundAtMs: soundMs,
             meta: ["label": "Men!"]
         )
-        flashGreen()
+        lastMenCueUptime = ProcessInfo.processInfo.systemUptime
+        warmLightTrigger += 1
     }
 
     private func recordGoCue() {

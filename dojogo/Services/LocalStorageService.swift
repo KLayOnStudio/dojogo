@@ -10,6 +10,7 @@ class LocalStorageService: ObservableObject {
     private let dojoNamesKey = "cached_dojo_names"
     private let dojoNamesCacheTimeKey = "dojo_names_cache_time"
     private let stageSwingsKeyPrefix = "stage_swings_"
+    private let hotaruCountKeyPrefix = "hotaru_count_"
     private let selectedAvatarKey = "selected_avatar"
     private let sessionIntroSeenKey = "session_intro_seen"
     private let lastSensorModeKey = "last_sensor_mode"
@@ -182,9 +183,24 @@ class LocalStorageService: ObservableObject {
         userDefaults.removeObject(forKey: sessionsKey)
         userDefaults.removeObject(forKey: sessionStatsKey)
         // Clear stage swings for all users (iterate known keys)
-        for key in userDefaults.dictionaryRepresentation().keys where key.hasPrefix(stageSwingsKeyPrefix) {
+        for key in userDefaults.dictionaryRepresentation().keys
+            where key.hasPrefix(stageSwingsKeyPrefix) || key.hasPrefix(hotaruCountKeyPrefix) {
             userDefaults.removeObject(forKey: key)
         }
+    }
+
+    // MARK: - Hotaru (collected fireflies, local only for now)
+
+    func getHotaruCount(for userId: String) -> Int {
+        userDefaults.integer(forKey: hotaruCountKeyPrefix + userId)
+    }
+
+    /// Adds to the user's hotaru total and returns the new total.
+    @discardableResult
+    func addHotaru(_ count: Int, for userId: String) -> Int {
+        let total = getHotaruCount(for: userId) + count
+        userDefaults.set(total, forKey: hotaruCountKeyPrefix + userId)
+        return total
     }
 
     // MARK: - Stage Swings (cumulative progress)

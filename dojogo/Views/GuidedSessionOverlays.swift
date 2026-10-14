@@ -2,7 +2,8 @@
 // DojoGo - SwiftUI overlays for guided session cues
 //
 // Layers (all non-interactive):
-//   1. Green flash — full-screen pulse on each cue
+//   1. Green flash — full-screen pulse on each countdown tick
+//      Warm light + embers — see CueLightEmberView
 //   2. Phase text — "3", "2", "1", "Men!", "ZANSHIN", "RESET"
 
 import SwiftUI
@@ -137,6 +138,8 @@ struct PhaseTextOverlay: View {
 
 struct GuidedSessionOverlays: View {
     @ObservedObject var cueManager: CueManager
+    var isCollecting: Bool = false
+    var onAllCollected: (_ caught: Int) -> Void = { _ in }
 
     var body: some View {
         ZStack {
@@ -146,6 +149,14 @@ struct GuidedSessionOverlays: View {
             )
             RedAlertOverlay(phase: cueManager.phase)
             GreenFlashOverlay(visible: cueManager.showGreenFlash)
+            CueLightEmberView(
+                lightTrigger: cueManager.warmLightTrigger,
+                scatterTrigger: cueManager.properSwingTrigger,
+                hotaruTrigger: cueManager.hotaruTrigger,
+                fadeSec: cueManager.config.warmLightFadeSec,
+                isCollecting: isCollecting,
+                onAllCollected: onAllCollected
+            )
             PhaseTextOverlay(phase: cueManager.phase)
         }
     }
