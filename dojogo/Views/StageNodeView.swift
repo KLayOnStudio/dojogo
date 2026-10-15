@@ -4,8 +4,6 @@ struct StageNodeView: View {
     let stage: Stage
     let swings: Int
     let isUnlocked: Bool
-    var litCandles: Int = 0           // shown on locked (dark) shrines
-    var canLight: Bool = false        // next shrine in order: its candles can be lit now
     let onTap: () -> Void
     var championsEntry: StageChampionsEntry? = nil
     var onTapKomainu: (() -> Void)? = nil
@@ -33,9 +31,8 @@ struct StageNodeView: View {
                     .resizable()
                     .scaledToFit()
                     .frame(width: size, height: size)
-                    .saturation(isUnlocked ? 0.3 : 0)
-                    .brightness(isUnlocked ? 0 : -0.45)   // locked: a dark, dim place
-                    .opacity(isUnlocked ? 0.45 : (canLight ? 0.6 : 0.4))
+                    .saturation(isUnlocked ? 0.3 : 0.2)
+                    .opacity(isUnlocked ? 0.45 : 0.35)
 
                 // Overlay: full-color gate filled from bottom by progress
                 if isUnlocked && rawProgress > 0 {
@@ -86,23 +83,8 @@ struct StageNodeView: View {
                 }
             }
 
-            // Progress count (open) or candles waiting to be lit (dark)
-            if !isUnlocked && stage.candlesRequired > 0 {
-                HStack(spacing: 4) {
-                    ForEach(0..<stage.candlesRequired, id: \.self) { i in
-                        VStack(spacing: 0) {
-                            Rectangle()
-                                .fill(i < litCandles ? Color(red: 1.0, green: 0.6, blue: 0.2) : Color.clear)
-                                .frame(width: 3, height: 4)
-                            Rectangle()
-                                .fill(i < litCandles ? Color(red: 1.0, green: 0.93, blue: 0.8) : Color.white.opacity(0.3))
-                                .frame(width: 4, height: 8)
-                        }
-                    }
-                }
-                .opacity(canLight ? 1 : 0.5)
-                .shadow(color: .black, radius: 2, x: 0, y: 1)
-            } else if isUnlocked {
+            // Progress count
+            if isUnlocked {
                 Text("\(min(swings, stage.swingsRequired))/\(stage.swingsRequired)")
                     .font(.pixelify(size: 11, weight: .bold))
                     .foregroundColor(isCompleted ? .yellow : .white)
