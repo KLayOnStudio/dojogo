@@ -101,7 +101,7 @@ struct ReportView: View {
                                 Text("+\(hotaru.caught)")
                                     .font(.pixelify(size: 20, weight: .bold))
                                     .foregroundColor(Self.hotaruLime)
-                                Text("(\(hotaru.total) TOTAL)")
+                                Text("(\(hotaru.total) HELD)")
                                     .font(.pixelify(size: 14, weight: .regular))
                                     .foregroundColor(.white.opacity(0.6))
                             }

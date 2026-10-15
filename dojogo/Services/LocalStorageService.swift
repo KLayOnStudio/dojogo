@@ -11,6 +11,7 @@ class LocalStorageService: ObservableObject {
     private let dojoNamesCacheTimeKey = "dojo_names_cache_time"
     private let stageSwingsKeyPrefix = "stage_swings_"
     private let hotaruCountKeyPrefix = "hotaru_count_"
+    private let litCandlesKeyPrefix = "lit_candles_"
     private let selectedAvatarKey = "selected_avatar"
     private let sessionIntroSeenKey = "session_intro_seen"
     private let lastSensorModeKey = "last_sensor_mode"
@@ -184,23 +185,47 @@ class LocalStorageService: ObservableObject {
         userDefaults.removeObject(forKey: sessionStatsKey)
         // Clear stage swings for all users (iterate known keys)
         for key in userDefaults.dictionaryRepresentation().keys
-            where key.hasPrefix(stageSwingsKeyPrefix) || key.hasPrefix(hotaruCountKeyPrefix) {
+            where key.hasPrefix(stageSwingsKeyPrefix) || key.hasPrefix(hotaruCountKeyPrefix)
+                || key.hasPrefix(litCandlesKeyPrefix) {
             userDefaults.removeObject(forKey: key)
         }
     }
 
     // MARK: - Hotaru (collected fireflies, local only for now)
 
+    /// Hotaru the user is holding (caught minus spent on candles).
     func getHotaruCount(for userId: String) -> Int {
         userDefaults.integer(forKey: hotaruCountKeyPrefix + userId)
     }
 
-    /// Adds to the user's hotaru total and returns the new total.
+    /// Adds to the user's hotaru and returns the new count held.
     @discardableResult
     func addHotaru(_ count: Int, for userId: String) -> Int {
         let total = getHotaruCount(for: userId) + count
         userDefaults.set(total, forKey: hotaruCountKeyPrefix + userId)
         return total
+    }
+
+    // MARK: - Shrine candles (lit with hotaru to open a stage)
+
+    func getLitCandles(for userId: String) -> [Int: Int] {
+        guard let data = userDefaults.data(forKey: litCandlesKeyPrefix + userId) else { return [:] }
+        return (try? JSONDecoder().decode([Int: Int].self, from: data)) ?? [:]
+    }
+
+    /// Spends one hotaru to light one more candle on `stageId`.
+    /// Returns false (and changes nothing) if no hotaru are held or the shrine is already fully lit.
+    @discardableResult
+    func lightCandle(stageId: Int, required: Int, for userId: String) -> Bool {
+        let held = getHotaruCount(for: userId)
+        var lit = getLitCandles(for: userId)
+        guard held > 0, (lit[stageId] ?? 0) < required else { return false }
+        lit[stageId] = (lit[stageId] ?? 0) + 1
+        userDefaults.set(held - 1, forKey: hotaruCountKeyPrefix + userId)
+        if let data = try? JSONEncoder().encode(lit) {
+            userDefaults.set(data, forKey: litCandlesKeyPrefix + userId)
+        }
+        return true
     }
 
     // MARK: - Stage Swings (cumulative progress)

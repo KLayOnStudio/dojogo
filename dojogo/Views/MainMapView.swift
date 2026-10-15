@@ -18,7 +18,10 @@ struct MainMapView: View {
     @State private var showFreePracticeSheet = false
     @State private var showFreePracticeBubble = false
     @State private var komainuFocusStage: Stage? = nil
+    @State private var shrineFocusStage: Stage? = nil
     @State private var stageSwings: [Int: Int] = [:]
+    @State private var litCandles: [Int: Int] = [:]
+    @State private var hotaruHeld = 0
     @State private var stageChampions: [Int: StageChampionsEntry] = [:]
     @State private var avatarPosition: CGPoint = Stage.allStages[0].mapPosition
     @State private var avatarFacingRight = true
@@ -55,17 +58,25 @@ struct MainMapView: View {
                 // Stage nodes overlaid on map
                 ForEach(Stage.allStages) { stage in
                     let swings = stageSwings[stage.id] ?? 0
-                    let unlocked = authViewModel.isGuest || stage.isUnlocked(stageSwings: stageSwings)
+                    let unlocked = isUnlocked(stage)
                     StageNodeView(
                         stage: stage,
                         swings: swings,
                         isUnlocked: unlocked,
+                        litCandles: litCandles[stage.id] ?? 0,
+                        canLight: stage.canLightCandles(stageSwings: stageSwings, litCandles: litCandles),
                         onTap: {
                             showFreePracticeBubble = false
                             komainuFocusStage = nil
                             avatarFacingRight.toggle()
                             withAnimation(.easeInOut(duration: 0.15)) {
-                                selectedStage = selectedStage == stage ? nil : stage
+                                if unlocked {
+                                    selectedStage = selectedStage == stage ? nil : stage
+                                } else {
+                                    // Dark shrine: zoom in to its candles
+                                    selectedStage = nil
+                                    shrineFocusStage = stage
+                                }
                             }
                             withAnimation(.easeInOut(duration: 0.4)) {
                                 avatarPosition = stage.mapPosition
@@ -156,7 +167,7 @@ struct MainMapView: View {
                 // Speech bubble for selected stage (bottom-aligned above avatar)
                 if let stage = selectedStage {
                     let swings = stageSwings[stage.id] ?? 0
-                    let unlocked = authViewModel.isGuest || stage.isUnlocked(stageSwings: stageSwings)
+                    let unlocked = isUnlocked(stage)
                     Color.clear
                         .frame(width: 0, height: 0)
                         .overlay(alignment: .bottom) {
@@ -197,6 +208,25 @@ struct MainMapView: View {
                     KomainuFocusView(
                         entry: stageChampions[komainuStage.id],
                         onDismiss: { komainuFocusStage = nil }
+                    )
+                    .zIndex(20)
+                }
+
+                // Shrine focus overlay — a dark stage's candles, lit with hotaru
+                if let shrine = shrineFocusStage {
+                    ShrineFocusView(
+                        stage: shrine,
+                        canLight: shrine.canLightCandles(stageSwings: stageSwings, litCandles: litCandles),
+                        initialLit: litCandles[shrine.id] ?? 0,
+                        initialHeld: hotaruHeld,
+                        lightCandle: { lightCandle(on: shrine) },
+                        onHajime: {
+                            withAnimation(.easeInOut(duration: 0.2)) { shrineFocusStage = nil }
+                            startStageSession(shrine)
+                        },
+                        onDismiss: {
+                            withAnimation(.easeInOut(duration: 0.2)) { shrineFocusStage = nil }
+                        }
                     )
                     .zIndex(20)
                 }
@@ -437,6 +467,7 @@ struct MainMapView: View {
                 }
                 // Reload data
                 stageSwings = LocalStorageService.shared.getStageSwings(for: userId)
+                loadShrineState()
                 lastSessionReport = LocalStorageService.shared.getLastSessionReport(for: userId)
                 // Move avatar to current stage after progress update
                 if let current = self.currentStage {
@@ -497,13 +528,31 @@ struct MainMapView: View {
         }
     }
 
-    /// The first incomplete unlocked stage (or last stage if all completed)
+    private func isUnlocked(_ stage: Stage) -> Bool {
+        authViewModel.isGuest || stage.isUnlocked(stageSwings: stageSwings, litCandles: litCandles)
+    }
+
+    /// The first incomplete open stage (or the furthest open stage if all are completed)
     private var currentStage: Stage? {
         Stage.allStages.first { stage in
-            let unlocked = authViewModel.isGuest || stage.isUnlocked(stageSwings: stageSwings)
-            let swings = stageSwings[stage.id] ?? 0
-            return unlocked && !stage.isCompleted(swings: swings)
-        } ?? Stage.allStages.last
+            isUnlocked(stage) && !stage.isCompleted(swings: stageSwings[stage.id] ?? 0)
+        } ?? Stage.allStages.last(where: isUnlocked)
+    }
+
+    /// Hotaru are saved under "guest" when there's no user id (see ActionView).
+    private var hotaruUserId: String { authViewModel.currentUser?.id ?? "guest" }
+
+    private func loadShrineState() {
+        litCandles = LocalStorageService.shared.getLitCandles(for: hotaruUserId)
+        hotaruHeld = LocalStorageService.shared.getHotaruCount(for: hotaruUserId)
+    }
+
+    /// Spend one hotaru on the next candle of `stage`; called as each hotaru lands.
+    private func lightCandle(on stage: Stage) -> Bool {
+        let ok = LocalStorageService.shared.lightCandle(
+            stageId: stage.id, required: stage.candlesRequired, for: hotaruUserId)
+        if ok { loadShrineState() }
+        return ok
     }
 
     // MARK: - Actions
@@ -516,6 +565,7 @@ struct MainMapView: View {
             }
             stageSwings = LocalStorageService.shared.getStageSwings(for: userId)
         }
+        loadShrineState()
         if let current = currentStage {
             avatarPosition = current.mapPosition
         }
