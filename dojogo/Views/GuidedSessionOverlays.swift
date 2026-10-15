@@ -38,30 +38,6 @@ struct RedAlertOverlay: View {
     }
 }
 
-// MARK: - Curtain Overlay
-
-struct CurtainOverlay: View {
-    let progress: CGFloat          // 0 → 1
-    let direction: CueManager.CurtainDirection
-
-    var body: some View {
-        GeometryReader { geo in
-            let height = geo.size.height * progress
-            Color.white.opacity(0.25)
-                .frame(height: height)
-                .frame(maxWidth: .infinity)
-                .position(
-                    x: geo.size.width / 2,
-                    y: direction == .bottomToTop
-                        ? geo.size.height - height / 2
-                        : height / 2
-                )
-        }
-        .ignoresSafeArea()
-        .allowsHitTesting(false)
-    }
-}
-
 // MARK: - Phase Text Overlay
 
 struct PhaseTextOverlay: View {
@@ -143,15 +119,13 @@ struct GuidedSessionOverlays: View {
 
     var body: some View {
         ZStack {
-            CurtainOverlay(
-                progress: cueManager.curtainProgress,
-                direction: cueManager.curtainDirection
-            )
             RedAlertOverlay(phase: cueManager.phase)
             GreenFlashOverlay(visible: cueManager.showGreenFlash)
             CueLightEmberView(
                 lightTrigger: cueManager.warmLightTrigger,
                 scatterTrigger: cueManager.properSwingTrigger,
+                shatterTrigger: cueManager.strikeTrigger,
+                strikeIntensity: cueManager.strikeIntensity,
                 hotaruTrigger: cueManager.hotaruTrigger,
                 fadeSec: cueManager.config.warmLightFadeSec,
                 isCollecting: isCollecting,

@@ -1,9 +1,13 @@
 // CueLightEmberView.swift
 // DojoGo - Warm cue light that scatters into embers, which gather into hotaru
 //
-// Driven by three counters on CueManager:
+// Driven by counters on CueManager:
 //   lightTrigger   — Men! cue fired: light snaps on, then dims over fadeSec
-//   scatterTrigger — swing landed inside the cue window: light breaks into embers
+//   shatterTrigger — strike (tenouchi stop) inside the cue window: the lit screen
+//                    pixelizes into ember-sized tiles of varied shade, which break
+//                    away in a wave from the strike point; some stay on as embers
+//   scatterTrigger — proper swing without a detected strike (fallback): light
+//                    fades and embers burst out
 //   hotaruTrigger  — streak of proper swings: live embers gather into a hotaru
 //
 // Embers are solid pixel squares (placeholder art). Each one bursts outward,
@@ -32,6 +36,8 @@ import SwiftUI
 struct CueLightEmberView: View {
     let lightTrigger: Int
     let scatterTrigger: Int
+    let shatterTrigger: Int
+    var strikeIntensity: Double = 0.5   // 0...1, scales how hard the glass is blown out
     let hotaruTrigger: Int
     let fadeSec: Double
     var isCollecting: Bool = false
@@ -39,6 +45,7 @@ struct CueLightEmberView: View {
 
     @State private var lightStart: Date?
     @State private var scatterStart: Date?
+    @State private var lightBroken = false   // shattered: tiles replace the full-screen fill
     @State private var lastCueDate: Date?
     @State private var cueIntervalSec: Double = 7   // estimate until two cues have fired
     @State private var field = EmberField()
@@ -50,6 +57,7 @@ struct CueLightEmberView: View {
     private static let snapOnSec = 0.06
     private static let scatterSec = 0.18
     private static let gatherDelaySec = 0.8   // let the last burst read before gathering
+    private static let minShatterAlpha = 0.35 // a late strike still visibly breaks something
 
     var body: some View {
         TimelineView(.animation(paused: isIdle)) { timeline in
@@ -86,6 +94,16 @@ struct CueLightEmberView: View {
             lastCueDate = now
             lightStart = now
             scatterStart = nil
+            lightBroken = false
+            scheduleCleanup()
+        }
+        .onChange(of: shatterTrigger) { _, _ in
+            let now = Date()
+            let opacity = lightOpacity(at: now)
+            lightBroken = true
+            field.shatter(now: now, lightAlpha: max(opacity, Self.minShatterAlpha),
+                          lightLevel: opacity / Self.peakOpacity, intensity: strikeIntensity,
+                          cueIntervalSec: cueIntervalSec)
             scheduleCleanup()
         }
         .onChange(of: scatterTrigger) { _, _ in
@@ -122,7 +140,7 @@ struct CueLightEmberView: View {
     // MARK: - Light
 
     private func lightOpacity(at now: Date) -> Double {
-        guard let start = lightStart else { return 0 }
+        guard let start = lightStart, !lightBroken else { return 0 }
         let t = now.timeIntervalSince(start)
         var opacity: Double
         if t < Self.snapOnSec {
@@ -169,7 +187,9 @@ private final class EmberField {
     private var gathering: Gathering?
     private var hotarus: [Hotaru] = []
     private var collecting: Collecting?
+    private var shards: Shatter?
     private var canvasSize: CGSize = .zero
+    private var lastStep: Date?
 
     private static let maxEmbers = 400
     private static let lifetimeCues = 1.6   // ember lifetime in cue intervals
@@ -180,7 +200,7 @@ private final class EmberField {
         if !hotarus.isEmpty || gathering != nil || pendingGather != nil || collecting != nil {
             return .distantFuture
         }
-        return embers.map(\.deathDate).max() ?? .distantPast
+        return max(embers.map(\.deathDate).max() ?? .distantPast, shards?.endDate ?? .distantPast)
     }
 
     func scatter(now: Date, lightLevel: Double, cueIntervalSec: Double) {
@@ -189,6 +209,21 @@ private final class EmberField {
         prune(now: now)
         embers = Array((embers + (0..<count).map { _ in Ember.random(born: now, lifetime: lifetime) })
             .suffix(Self.maxEmbers))
+    }
+
+    /// Break the lit screen into tiles; some of them stay on as embers.
+    func shatter(now: Date, lightAlpha: Double, lightLevel: Double, intensity: Double,
+                 cueIntervalSec: Double) {
+        guard canvasSize != .zero else { return }
+        let s = Shatter(start: now, size: canvasSize, alpha: lightAlpha, intensity: intensity)
+        let lifetime = min(max(cueIntervalSec * Self.lifetimeCues, 5), 16)
+        let survivors = s.takeSurvivors(30 + Int(50 * lightLevel))
+        prune(now: now)
+        embers = Array((embers + survivors.map { p in
+            Ember.random(born: now, lifetime: lifetime,
+                         origin: CGPoint(x: p.x / canvasSize.width, y: p.y / canvasSize.height))
+        }).suffix(Self.maxEmbers))
+        shards = s
     }
 
     func requestGather(at date: Date) {
@@ -237,7 +272,7 @@ private final class EmberField {
             return (i, hypot(p.x - point.x, p.y - point.y))
         }
         guard let hit = hits.min(by: { $0.d < $1.d }),
-              hit.d <= max(44, hotarus[hit.i].radius * 3) else { return false }
+              hit.d <= hotarus[hit.i].catchRadius else { return false }
         let h = hotarus.remove(at: hit.i)
         c.launch(from: h.position(at: now), radius: h.radius, now: now)
         return true
@@ -245,6 +280,12 @@ private final class EmberField {
 
     func step(now: Date, size: CGSize) {
         canvasSize = size
+        let dt = min(1.0 / 20, max(0, now.timeIntervalSince(lastStep ?? now)))
+        lastStep = now
+        for i in hotarus.indices {
+            hotarus[i].step(now: now, dt: dt, bounds: size)
+        }
+        if let s = shards, now >= s.endDate { shards = nil }
         if collecting != nil { hotarus.removeAll { $0.hasEscaped(at: now) } }
         if let start = pendingGather, now >= start {
             pendingGather = nil
@@ -269,6 +310,7 @@ private final class EmberField {
             hotaru.draw(in: &ctx, now: now, breathe: breathe)
         }
         collecting?.drawFlights(in: &ctx, now: now, size: size)
+        shards?.draw(in: &ctx, now: now, grid: Self.pixelGrid)
         for ember in embers {
             ember.draw(in: &ctx, size: size, now: now, grid: Self.pixelGrid)
         }
@@ -299,8 +341,8 @@ private struct Ember {
     func isDead(at now: Date) -> Bool { now >= deathDate }
 
     /// `lifetime` is the burst's base lifetime; each ember varies ±10% around it.
-    static func random(born: Date, lifetime: Double) -> Ember {
-        let origin = CGPoint(x: .random(in: 0.05...0.95), y: .random(in: 0.1...0.9))
+    static func random(born: Date, lifetime: Double, origin: CGPoint? = nil) -> Ember {
+        let origin = origin ?? CGPoint(x: .random(in: 0.05...0.95), y: .random(in: 0.1...0.9))
         // Push away from screen center, with some angular jitter
         let base = atan2(origin.y - 0.5, origin.x - 0.5)
         let angle = base + .random(in: -0.6...0.6)
@@ -550,22 +592,48 @@ private final class Gathering {
 
 // MARK: - Hotaru
 
-/// A formed firefly: drifts on a slow looping path, dimmed so it isn't distracting.
+/// A formed firefly. Flies like one: short straight-ish flights with a little
+/// flutter, sudden sharp turns every now and then, sometimes hovering in place.
+/// Dimmed during the session so it isn't distracting.
 private struct Hotaru {
     let born: Date
     let start: CGPoint
     let radius: CGFloat
-    let home: CGPoint
-    let amp: CGVector
-    let freq: (x: Double, y: Double)
     let phase: (x: Double, y: Double)
     let pulseFreq: Double
+
+    // Flight state (stepped per frame)
+    private var pos: CGPoint
+    private var heading: Double
+    private var speed: Double = 0
+    private var targetSpeed: Double = 0      // hovers where it formed at first
+    private var nextTurn: Double = 1.2       // seconds since born
+    private let flutterPhase: Double
+    let blinkOffset: Double    // 0...1, so hotaru flash out of step
     private var escapeAt: Date?
     private var escapeDir = CGVector(dx: 0, dy: -1)
 
-    private static let settleSec = 1.5
-    private static let escapeSec = 2.2   // drift off screen, fading   // eases from the cluster spot onto its wander path
-    private static let restOpacity = 0.5
+    private static let settleSec = 1.5   // stays lit this long after forming
+    private static let escapeSec = 2.2   // drift off screen, fading
+    private static let sessionPeak = 0.6 // dimmed during the session so it isn't distracting
+    private static let glowRatio: CGFloat = 2.2
+    private static let maxSwell: CGFloat = 1.7
+    private static let cruiseSpeed: ClosedRange<Double> = 25...75   // pt/s
+    private static let hoverChance = 0.2
+    private static let flightSec: ClosedRange<Double> = 0.4...1.6   // between sudden turns
+    private static let hoverSec: ClosedRange<Double> = 0.5...1.2
+    private static let edgeMargin: CGFloat = 50
+
+    /// Touch anywhere inside the outer glow (at its largest) to catch, plus finger slop.
+    var catchRadius: CGFloat { max(50, radius * Self.glowRatio * Self.maxSwell + 12) }
+
+    /// Firefly flash: on for half the period (rounded swell up and down), fully dark for the rest.
+    static func fireflyBlink(t: Double, period: Double, offset: Double) -> Double {
+        let u = (t / period + offset).truncatingRemainder(dividingBy: 1)
+        let on = 0.5
+        guard u < on else { return 0 }
+        return pow(sin(.pi * u / on), 0.7)
+    }
 
     static func radius(forMass mass: Double) -> CGFloat {
         min(18, 4 + CGFloat(mass.squareRoot()) * 0.22)
@@ -575,28 +643,52 @@ private struct Hotaru {
         self.born = born
         self.start = start
         self.radius = Self.radius(forMass: mass)
-        amp = CGVector(dx: .random(in: 50...90), dy: .random(in: 40...80))
-        // Keep the whole loop on screen
-        let mx = amp.dx + 24, my = amp.dy + 60
-        home = CGPoint(x: min(max(start.x, mx), max(mx, canvas.width - mx)),
-                       y: min(max(start.y, my), max(my, canvas.height - my)))
-        freq = (.random(in: 0.15...0.3), .random(in: 0.2...0.4))
+        pos = start
+        heading = .random(in: 0...(2 * .pi))
+        flutterPhase = .random(in: 0...(2 * .pi))
         phase = (.random(in: 0...(2 * .pi)), .random(in: 0...(2 * .pi)))
         pulseFreq = 2 * .pi / .random(in: 2.5...4.0)
+        blinkOffset = .random(in: 0...1)
     }
 
-    /// Smoothstep from the formation point onto the wander path.
+    /// 0 → 1 over the first moments after forming (used to keep it lit at first).
     private func settle(_ t: Double) -> CGFloat {
         let s = CGFloat(min(1, t / Self.settleSec))
         return s * s * (3 - 2 * s)
     }
 
-    func position(at now: Date) -> CGPoint {
+    /// Advance the flight by `dt`. Called once per frame.
+    mutating func step(now: Date, dt: Double, bounds: CGSize) {
         let t = now.timeIntervalSince(born)
-        let wander = CGPoint(x: home.x + amp.dx * CGFloat(sin(phase.x + freq.x * t)),
-                             y: home.y + amp.dy * CGFloat(sin(phase.y + freq.y * t)))
-        let k = settle(t)
-        var p = CGPoint(x: start.x + (wander.x - start.x) * k, y: start.y + (wander.y - start.y) * k)
+        let center = CGPoint(x: bounds.width / 2, y: bounds.height / 2)
+        let m = Self.edgeMargin
+        let nearEdge = pos.x < m || pos.x > bounds.width - m || pos.y < m * 2 || pos.y > bounds.height - m * 2
+        let headingOut = cos(heading) * Double(center.x - pos.x) + sin(heading) * Double(center.y - pos.y) < 0
+
+        if t >= nextTurn || (nearEdge && headingOut) {
+            if nearEdge {
+                heading = atan2(Double(center.y - pos.y), Double(center.x - pos.x)) + .random(in: -0.6...0.6)
+            } else {
+                // Sudden turn: 60–150° either way
+                heading += (Bool.random() ? 1 : -1) * .random(in: 1.05...2.6)
+            }
+            if !nearEdge && Double.random(in: 0...1) < Self.hoverChance {
+                targetSpeed = .random(in: 0...8)
+                nextTurn = t + .random(in: Self.hoverSec)
+            } else {
+                targetSpeed = .random(in: Self.cruiseSpeed)
+                nextTurn = t + .random(in: Self.flightSec)
+            }
+        }
+
+        speed += (targetSpeed - speed) * min(1, dt * 8)          // reaches new speed in ~0.15s
+        let h = heading + 0.35 * sin(flutterPhase + t * 3.1)     // slight flutter
+        pos.x = min(max(pos.x + CGFloat(cos(h) * speed * dt), 0), bounds.width)
+        pos.y = min(max(pos.y + CGFloat(sin(h) * speed * dt), 0), bounds.height)
+    }
+
+    func position(at now: Date) -> CGPoint {
+        var p = pos
         // Escaping: accelerate away (≈ 300pt by the end)
         let e = CGFloat(escapeProgress(at: now))
         p.x += escapeDir.dx * 300 * e * e
@@ -607,7 +699,7 @@ private struct Hotaru {
     /// Leave away from screen center, biased upward.
     mutating func scheduleEscape(at date: Date) {
         escapeAt = date
-        let angle = atan2(home.y - start.y, home.x - start.x) * 0.3 - .pi / 2 + .random(in: -0.8...0.8)
+        let angle = -Double.pi / 2 + .random(in: -0.9...0.9)
         escapeDir = CGVector(dx: cos(angle), dy: sin(angle))
     }
 
@@ -618,16 +710,17 @@ private struct Hotaru {
 
     func hasEscaped(at now: Date) -> Bool { escapeProgress(at: now) >= 1 }
 
-    /// `breathe` 0 = dimmed session look, 1 = collection look (brighter pulse, swelling glow).
+    /// `breathe` 0 = dimmed session look, 1 = collection look (full brightness, swelling glow).
+    /// Blinks fully on and off like a firefly, still moving while dark.
     func draw(in ctx: inout GraphicsContext, now: Date, breathe: Double) {
         let t = now.timeIntervalSince(born)
         let k = Double(settle(t))
-        let pulse = sin(pulseFreq * t)
-        let rest = Self.restOpacity * (0.75 + 0.25 * pulse)
-        let dimmed = 0.85 + (rest - 0.85) * k
-        let lit = 0.75 + 0.25 * pulse
+        let blink = Self.fireflyBlink(t: t, period: 2 * .pi / pulseFreq, offset: blinkOffset)
+        let level = blink + (1 - blink) * (1 - k)          // stays lit while it first forms
+        let peak = Self.sessionPeak + (1 - Self.sessionPeak) * breathe
+        let formedPeak = 0.85 + (peak - 0.85) * k
         let escape = escapeProgress(at: now)
-        let opacity = (dimmed + (lit - dimmed) * breathe) * (1 - escape)
+        let opacity = formedPeak * level * (1 - escape)
         let swell = 1 + CGFloat(breathe) * (0.35 + 0.35 * CGFloat(sin(pulseFreq * 0.7 * t + phase.x)))
         Self.drawBody(in: &ctx, at: position(at: now), radius: radius, opacity: opacity,
                       glowScale: swell, glowBoost: breathe)
@@ -635,7 +728,7 @@ private struct Hotaru {
 
     static func drawBody(in ctx: inout GraphicsContext, at p: CGPoint, radius r: CGFloat, opacity: Double,
                          glowScale: CGFloat = 1, glowBoost: Double = 0) {
-        let glow = r * 2.2 * glowScale
+        let glow = r * glowRatio * glowScale
         ctx.fill(Path(ellipseIn: CGRect(x: p.x - glow, y: p.y - glow, width: glow * 2, height: glow * 2)),
                  with: .color(EmberColor.hotaru.color.opacity(opacity * (0.18 + 0.1 * glowBoost))))
         ctx.fill(Path(ellipseIn: CGRect(x: p.x - r, y: p.y - r, width: r * 2, height: r * 2)),
@@ -727,7 +820,7 @@ private final class Collecting {
         let t = now.timeIntervalSince(start)
         for f in flights where now.timeIntervalSince(f.start) >= Self.flightSec {
             let p = CGPoint(x: rect.minX + rect.width * f.rest.x, y: rect.minY + rect.height * f.rest.y)
-            let o = 0.55 + 0.35 * sin(f.blinkPhase + t * 1.8)
+            let o = 0.9 * Hotaru.fireflyBlink(t: t, period: 2.4, offset: f.blinkPhase / (2 * .pi))
             Hotaru.drawBody(in: &ctx, at: p, radius: 3, opacity: o)
         }
 
@@ -778,5 +871,181 @@ private final class Collecting {
         let m = 1 - t
         return CGPoint(x: m * m * a.x + 2 * m * t * c.x + t * t * b.x,
                        y: m * m * a.y + 2 * m * t * c.y + t * t * b.y)
+    }
+}
+
+// MARK: - Shatter
+
+/// The lit screen bursting into glitter. The screen is pixelized into 12pt tiles,
+/// loosely grouped into small clusters (dense near the impact). The burst spreads
+/// from the strike point; clusters fly out, then come apart into individual
+/// sparkles that slow, float, twinkle near-white, and shrink as they fade.
+/// Drawn additively so overlapping sparkles read as light, not solid pieces.
+/// Burst speed scales with strike intensity (peak acceleration).
+/// Flat arrays (~2.3k tiles), drawn as a handful of batched paths per frame.
+private final class Shatter {
+    static let tile: CGFloat = 12
+    private static let clusterCount = 160
+    private static let nearFraction = 0.6      // of clusters bunched around the impact
+    private static let holdSec = 0.03          // pixelized flash before it bursts
+    private static let waveSpeed = 3200.0      // pt/s the burst spreads from the impact
+    private static let drag = 2.2              // sparkles slow down and hang
+    private static let gravity = 160.0         // pt/s², a gentle settle
+    private static let spread: ClosedRange<Float> = 30...110   // pt/s each sparkle drifts off its cluster
+    private static let minSize: Float = 3      // sparkles shrink to this as they fade
+    private static let alphaSteps = 4
+    private static let burstScale: ClosedRange<Float> = 0.35...1.6   // speed multiplier, soft → hard strike
+
+    /// Warm light shades; the last one is the near-white twinkle.
+    private static let shades: [Color] = [
+        Color(red: 1.00, green: 0.62, blue: 0.30),
+        Color(red: 1.00, green: 0.72, blue: 0.38),
+        Color(red: 1.00, green: 0.80, blue: 0.50),
+        Color(red: 1.00, green: 0.88, blue: 0.64),
+        Color(red: 1.00, green: 0.95, blue: 0.82),
+        Color(red: 1.00, green: 1.00, blue: 0.95),
+    ]
+    private static let twinkleShade = shades.count - 1
+
+    let start: Date
+    let endDate: Date
+    private let alpha: Double
+    private let bottom: Float
+
+    // Per tile
+    private var x0: [Float] = [], y0: [Float] = []
+    private var clusterOf: [Int] = []
+    private var dvx: [Float] = [], dvy: [Float] = []   // drift away from the cluster
+    private var shade: [Int] = []
+    private var twinkleRate: [Float] = [], twinklePhase: [Float] = []
+    private var alive: [Bool] = []
+
+    // Per cluster
+    private var vx: [Float] = [], vy: [Float] = []
+    private var delay: [Float] = [], life: [Float] = []
+
+    init(start: Date, size: CGSize, alpha: Double, intensity: Double) {
+        self.start = start
+        self.alpha = alpha
+        let r = Self.burstScale
+        let power = r.lowerBound + (r.upperBound - r.lowerBound) * Float(min(1, max(0, intensity)))
+        bottom = Float(size.height) + Float(Self.tile)
+        let t = Self.tile
+        let cols = Int((size.width / t).rounded(.up))
+        let rows = Int((size.height / t).rounded(.up))
+        let w = Float(size.width), h = Float(size.height)
+        // Strike lands a little above center (where a men cut meets the screen)
+        let cx = w * 0.5, cy = h * 0.38
+        let maxR = (max(cx, w - cx) * max(cx, w - cx) + max(cy, h - cy) * max(cy, h - cy)).squareRoot()
+
+        // Cluster seeds: dense around the impact, sparse elsewhere
+        var seeds: [(x: Float, y: Float)] = [(cx, cy)]
+        for k in 1..<Self.clusterCount {
+            if Double(k) < Double(Self.clusterCount) * Self.nearFraction {
+                let rr = maxR * pow(Float.random(in: 0...1), 2.0)
+                let a = Float.random(in: 0...(2 * .pi))
+                seeds.append((cx + cos(a) * rr, cy + sin(a) * rr))
+            } else {
+                seeds.append((.random(in: 0...w), .random(in: 0...h)))
+            }
+        }
+
+        // Assign tiles to the nearest seed; give each its own drift and twinkle
+        let n = cols * rows
+        x0.reserveCapacity(n); y0.reserveCapacity(n); clusterOf.reserveCapacity(n)
+        var sumX = [Float](repeating: 0, count: seeds.count)
+        var sumY = [Float](repeating: 0, count: seeds.count)
+        var tiles = [Float](repeating: 0, count: seeds.count)
+        for row in 0..<rows {
+            for c in 0..<cols {
+                let px = Float(CGFloat(c) * t + t / 2), py = Float(CGFloat(row) * t + t / 2)
+                var best = 0
+                var bestD = Float.greatestFiniteMagnitude
+                for (j, sd) in seeds.enumerated() {
+                    let dx = px - sd.x, dy = py - sd.y
+                    let d = dx * dx + dy * dy
+                    if d < bestD { bestD = d; best = j }
+                }
+                x0.append(px); y0.append(py); clusterOf.append(best)
+                sumX[best] += px; sumY[best] += py; tiles[best] += 1
+                let a = Float.random(in: 0...(2 * .pi)), sp = Float.random(in: Self.spread)
+                dvx.append(cos(a) * sp); dvy.append(sin(a) * sp)
+                shade.append(Int.random(in: 0..<Self.twinkleShade))
+                twinkleRate.append(.random(in: 5...14))
+                twinklePhase.append(.random(in: 0...(2 * .pi)))
+            }
+        }
+        alive = Array(repeating: true, count: n)
+
+        // Cluster motion from its centroid's distance to the impact
+        var maxEnd: Float = 0
+        for j in seeds.indices {
+            let mx = tiles[j] > 0 ? sumX[j] / tiles[j] : seeds[j].x
+            let my = tiles[j] > 0 ? sumY[j] / tiles[j] : seeds[j].y
+            let dx = mx - cx, dy = my - cy
+            let d = (dx * dx + dy * dy).squareRoot()
+            let near = 1 - min(1, d / maxR).squareRoot()        // 1 at impact → 0 far
+            let angle = (d < 1 ? Float.random(in: 0...(2 * .pi)) : atan2(dy, dx)) + .random(in: -0.35...0.35)
+            let speed = (150 + 900 * near) * power * .random(in: 0.8...1.2)
+            vx.append(cos(angle) * speed)
+            vy.append(sin(angle) * speed - Float.random(in: 0...160) * power)   // light lifts a little
+            let dl = Float(Self.holdSec) + d / Float(Self.waveSpeed)
+            let lf = Float.random(in: 0.8...1.4)
+            delay.append(dl); life.append(lf)
+            maxEnd = max(maxEnd, dl + lf)
+        }
+        endDate = start.addingTimeInterval(Double(maxEnd))
+    }
+
+    /// Remove `count` random tiles and return their centers — they live on as embers.
+    func takeSurvivors(_ count: Int) -> [CGPoint] {
+        let picks = alive.indices.shuffled().prefix(count)
+        return picks.map { i in
+            alive[i] = false
+            return CGPoint(x: CGFloat(x0[i]), y: CGFloat(y0[i]))
+        }
+    }
+
+    func draw(in ctx: inout GraphicsContext, now: Date, grid: CGFloat) {
+        let t0 = Float(now.timeIntervalSince(start))
+        let steps = Self.alphaSteps
+        var paths = Array(repeating: Path(), count: Self.shades.count * steps)
+        let k = Float(Self.drag), g = Float(Self.gravity)
+        let full = Float(Self.tile), snap = Float(grid)
+
+        for i in x0.indices where alive[i] {
+            let c = clusterOf[i]
+            let t = t0 - delay[c]
+            let x: Float, y: Float, fade: Float, size: Float, sh: Int
+            if t < 0 {
+                // Not reached by the burst yet: still a lit pixel in place
+                x = x0[i]; y = y0[i]; fade = 1; size = full; sh = shade[i]
+            } else {
+                guard t < life[c] else { continue }
+                let decay = (1 - exp(-k * t)) / k
+                let p = t / life[c]
+                // Cluster carries the tile out; its own drift pulls it free over time
+                x = x0[i] + vx[c] * decay + dvx[i] * t
+                y = y0[i] + vy[c] * decay + dvy[i] * t + 0.5 * g * t * t
+                guard y < bottom else { continue }
+                fade = p < 0.45 ? 1 : 1 - (p - 0.45) / 0.55
+                size = full - (full - Self.minSize) * min(1, p * 1.4)
+                sh = sin(twinklePhase[i] + twinkleRate[i] * t) > 0.8 ? Self.twinkleShade : shade[i]
+            }
+            let step = min(steps - 1, Int(fade * Float(steps)))
+            let sx = (x / snap).rounded() * snap, sy = (y / snap).rounded() * snap
+            let half = ((size / 2) / (snap / 2)).rounded() * (snap / 2)
+            paths[sh * steps + step].addRect(CGRect(
+                x: CGFloat(sx - half), y: CGFloat(sy - half),
+                width: CGFloat(2 * half), height: CGFloat(2 * half)))
+        }
+
+        var layer = ctx
+        layer.blendMode = .plusLighter   // overlapping sparkles add up like light
+        for (j, path) in paths.enumerated() where !path.isEmpty {
+            let step = j % steps
+            layer.fill(path, with: .color(Self.shades[j / steps]
+                .opacity(alpha * Double(step + 1) / Double(steps))))
+        }
     }
 }

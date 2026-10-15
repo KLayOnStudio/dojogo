@@ -46,6 +46,7 @@ class GameViewModel: ObservableObject {
 
     // Real-time swing detection timer
     private var swingDetectionTimer: Timer?
+    private let strikeDetector = StrikeDetector()
 
     // Public getter for IMU samples
     var imuSamples: [IMUSample] {
@@ -98,7 +99,13 @@ class GameViewModel: ObservableObject {
                 return self.swingDetector.motionEnergy(for: last)
             }
             cueManager = cm
+
+            // Live strike (tenouchi) detection — reacts within one sample of the stop
+            strikeDetector.reset()
+            strikeDetector.onStrike = { [weak cm] strike in cm?.onStrike(accel: Double(strike.peakAccel)) }
+            imuManager.onSample = { [weak self] sample in self?.strikeDetector.process(sample) }
         } else {
+            imuManager.onSample = nil
             sessionClock = nil
             cueLogger = nil
             cueManager = nil
@@ -135,7 +142,8 @@ class GameViewModel: ObservableObject {
         swingDetectionTimer?.invalidate()
         swingDetectionTimer = nil
 
-        // Stop cue manager
+        // Stop cue manager and live strike detection
+        imuManager.onSample = nil
         cueManager?.stop()
 
         let endTime = Date()

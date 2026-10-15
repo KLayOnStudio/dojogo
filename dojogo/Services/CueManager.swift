@@ -42,8 +42,13 @@ final class CueManager: ObservableObject {
     @Published private(set) var showGreenFlash: Bool = false
     /// Increments on each Men! cue; drives the warm light overlay.
     @Published private(set) var warmLightTrigger: Int = 0
-    /// Increments when a swing lands inside the cue window; scatters the light into embers.
+    /// Increments when a swing lands inside the cue window without a detected strike;
+    /// scatters the light into embers (fallback when tenouchi isn't picked up).
     @Published private(set) var properSwingTrigger: Int = 0
+    /// Increments when a strike (tenouchi stop) lands inside the cue window; shatters the light.
+    @Published private(set) var strikeTrigger: Int = 0
+    /// 0...1 strength of the latest strike, from its peak acceleration. Set before `strikeTrigger` bumps.
+    private(set) var strikeIntensity: Double = 0.5
     /// Increments each time the proper-swing streak reaches `hotaruStreak`; embers gather into a hotaru.
     @Published private(set) var hotaruTrigger: Int = 0
     @Published private(set) var curtainProgress: CGFloat = 0
@@ -69,6 +74,7 @@ final class CueManager: ObservableObject {
         var warmLightFadeSec: Double = 2.0     // warm light dims out over this on each Men! cue
         var swingWindowSec: Double = 3.0       // swing must end within this after Men! to count as proper
         var hotaruStreak: Int = 3              // consecutive proper swings to form a hotaru
+        var strikeAccelRange: ClosedRange<Double> = 15...60   // m/s² mapped to strike intensity 0...1
         var menDisplaySec: Double = 0.8        // how long "Men!" stays on screen
         var earlySwingDisplaySec: Double = 1.0 // how long "WAIT FOR CUE" shows
         var maxConsecutiveFalseStarts: Int = 3  // abandon guidance after this many in a row
@@ -89,6 +95,8 @@ final class CueManager: ObservableObject {
     private var pendingCueTask: Task<Void, Never>?
     private var lastMenCueUptime: TimeInterval?
     private var properStreak: Int = 0
+    /// A strike already ended the current swing; swallow the swing detector's later report of it.
+    private var strikeEndedSwing = false
 
     init(clock: SessionClock, logger: CueEventLogger, config: Config = Config()) {
         self.clock = clock
@@ -137,9 +145,24 @@ final class CueManager: ObservableObject {
 
     // MARK: - Swing Lifecycle (called by GameViewModel)
 
+    /// Call when StrikeDetector sees a tenouchi stop. Ends the swing immediately,
+    /// so zanshin starts on the cut rather than at the next 1 Hz swing check.
+    func onStrike(accel: Double) {
+        guard !stopped, phase == .active || phase == .men else { return }
+        let r = config.strikeAccelRange
+        strikeIntensity = min(1, max(0, (accel - r.lowerBound) / (r.upperBound - r.lowerBound)))
+        print(String(format: "🥢   intensity %.2f", strikeIntensity))
+        strikeEndedSwing = true
+        completeSwing(viaStrike: true)
+    }
+
     /// Call when SwingDetector reports a swing has ended.
     func onSwingEnded() {
         guard !stopped else { return }
+        if strikeEndedSwing {
+            strikeEndedSwing = false
+            return
+        }
 
         // Ignore during countdown, abandoned, or already handling an early swing
         switch phase {
@@ -156,10 +179,14 @@ final class CueManager: ObservableObject {
         }
 
         // Normal flow: proper swing after Men! cue (or during Men! display = fast reaction)
+        completeSwing(viaStrike: false)
+    }
+
+    private func completeSwing(viaStrike: Bool) {
         consecutiveFalseStarts = 0
         if let cueAt = lastMenCueUptime,
            ProcessInfo.processInfo.systemUptime - cueAt <= config.swingWindowSec {
-            properSwingTrigger += 1
+            if viaStrike { strikeTrigger += 1 } else { properSwingTrigger += 1 }
             properStreak += 1
             if properStreak >= config.hotaruStreak {
                 properStreak = 0
@@ -277,6 +304,7 @@ final class CueManager: ObservableObject {
             meta: ["label": "Men!"]
         )
         lastMenCueUptime = ProcessInfo.processInfo.systemUptime
+        strikeEndedSwing = false
         warmLightTrigger += 1
     }
 

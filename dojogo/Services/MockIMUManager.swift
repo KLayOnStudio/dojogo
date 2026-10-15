@@ -19,6 +19,9 @@ class MockIMUManager: ObservableObject {
     // MARK: - Properties
 
     @Published var isRecording = false
+
+    /// Called for every new sample, on the main thread (live strike detection).
+    var onSample: ((IMUSample) -> Void)?
     private(set) var samples: [IMUSample] = []
 
     private var timer: Timer?
@@ -148,6 +151,7 @@ class MockIMUManager: ObservableObject {
         )
 
         samples.append(sample)
+        onSample?(sample)
         sampleIndex += 1
     }
 
