@@ -11,6 +11,10 @@ class LocalStorageService: ObservableObject {
     private let dojoNamesCacheTimeKey = "dojo_names_cache_time"
     private let stageSwingsKeyPrefix = "stage_swings_"
     private let hotaruCountKeyPrefix = "hotaru_count_"
+    private let landedIslandsKeyPrefix = "landed_islands_v2_"   // v2: landing now needs a shimenawa
+    private let shimenawaHeldKeyPrefix = "shimenawa_held_"
+    private let boatShimenawaTakenKeyPrefix = "boat_shimenawa_taken_"
+    private let currentIslandKeyPrefix = "current_island_"
     private let selectedAvatarKey = "selected_avatar"
     private let sessionIntroSeenKey = "session_intro_seen"
     private let lastSensorModeKey = "last_sensor_mode"
@@ -184,7 +188,9 @@ class LocalStorageService: ObservableObject {
         userDefaults.removeObject(forKey: sessionStatsKey)
         // Clear stage swings for all users (iterate known keys)
         for key in userDefaults.dictionaryRepresentation().keys
-            where key.hasPrefix(stageSwingsKeyPrefix) || key.hasPrefix(hotaruCountKeyPrefix) {
+            where key.hasPrefix(stageSwingsKeyPrefix) || key.hasPrefix(hotaruCountKeyPrefix)
+                || key.hasPrefix(landedIslandsKeyPrefix) || key.hasPrefix(currentIslandKeyPrefix)
+                || key.hasPrefix(shimenawaHeldKeyPrefix) || key.hasPrefix(boatShimenawaTakenKeyPrefix) {
             userDefaults.removeObject(forKey: key)
         }
     }
@@ -201,6 +207,55 @@ class LocalStorageService: ObservableObject {
         let total = getHotaruCount(for: userId) + count
         userDefaults.set(total, forKey: hotaruCountKeyPrefix + userId)
         return total
+    }
+
+    // MARK: - World (islands)
+
+    /// Islands the user has landed on (the omamori gift happens on the first landing).
+    func getLandedIslands(for userId: String) -> Set<Int> {
+        Set(userDefaults.array(forKey: landedIslandsKeyPrefix + userId) as? [Int] ?? [])
+    }
+
+    func markLanded(_ island: Int, for userId: String) {
+        var landed = getLandedIslands(for: userId)
+        landed.insert(island)
+        userDefaults.set(Array(landed).sorted(), forKey: landedIslandsKeyPrefix + userId)
+    }
+
+    // MARK: - Shimenawa (the key for landing on a new island)
+
+    func getShimenawaHeld(for userId: String) -> Int {
+        userDefaults.integer(forKey: shimenawaHeldKeyPrefix + userId)
+    }
+
+    /// The first shimenawa waits on the voyage boat until the user takes it.
+    func hasTakenBoatShimenawa(for userId: String) -> Bool {
+        userDefaults.bool(forKey: boatShimenawaTakenKeyPrefix + userId)
+    }
+
+    func takeBoatShimenawa(for userId: String) {
+        guard !hasTakenBoatShimenawa(for: userId) else { return }
+        userDefaults.set(true, forKey: boatShimenawaTakenKeyPrefix + userId)
+        userDefaults.set(getShimenawaHeld(for: userId) + 1, forKey: shimenawaHeldKeyPrefix + userId)
+    }
+
+    /// Spends one shimenawa to land; returns false if none are held.
+    @discardableResult
+    func useShimenawa(for userId: String) -> Bool {
+        let held = getShimenawaHeld(for: userId)
+        guard held > 0 else { return false }
+        userDefaults.set(held - 1, forKey: shimenawaHeldKeyPrefix + userId)
+        return true
+    }
+
+    /// The island the map opens on (where the user last was).
+    func getCurrentIsland(for userId: String) -> Int {
+        let v = userDefaults.integer(forKey: currentIslandKeyPrefix + userId)
+        return v == 0 ? 1 : v
+    }
+
+    func setCurrentIsland(_ island: Int, for userId: String) {
+        userDefaults.set(island, forKey: currentIslandKeyPrefix + userId)
     }
 
     // MARK: - Stage Swings (cumulative progress)

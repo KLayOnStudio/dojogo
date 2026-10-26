@@ -1,0 +1,81 @@
+// Island.swift
+// DojoGo - Islands on the world map and the hotaru economy
+//
+// World layout, in units of the screen size (the home island's map fills 0…1 × 0…1):
+//   home island — the original map (MapVer0), kept exactly as it was
+//   new island  — directly north, across a strip of sea (lit route)
+// Positions inside an island use the same screen-normalized coordinates as
+// Stage.mapPosition, relative to that island's own map.
+
+import Foundation
+import CoreGraphics
+
+enum Island: Int, Codable {
+    case home = 1
+    case north = 2
+}
+
+enum WorldLayout {
+    /// The new island's map sits this many screen heights above the home map.
+    static let northIslandOffsetY: CGFloat = -1.25
+
+    /// Where the voyage boat waits, in each island's own coordinates.
+    static let homeBoat = CGPoint(x: 0.13, y: 0.22)
+    static let northBoat = CGPoint(x: 0.68, y: 0.70)       // moored beside the pier
+    /// Where the boat waits outside the mist until a shimenawa lets it land.
+    static let northOffshore = CGPoint(x: 0.62, y: 0.84)
+    /// The mist band between the offshore spot and the pier (north island coordinates).
+    static let northMistY: CGFloat = 0.77
+    /// Where the avatar stands to board at home (avatar draws +30 pt to the right of this).
+    static let homeDock = CGPoint(x: 0.16, y: 0.24)
+
+    /// Shimenawa hangs over the pier once you've landed (north island coordinates).
+    static let northShimenawa = CGPoint(x: 0.533, y: 0.64)
+
+    /// World position (screen units, home map at 0…1) of a point on an island.
+    static func world(_ p: CGPoint, on island: Island) -> CGPoint {
+        switch island {
+        case .home: return p
+        case .north: return CGPoint(x: p.x, y: p.y + northIslandOffsetY)
+        }
+    }
+}
+
+/// Hotaru are counted individually; the UI shows them as bottles.
+/// Prices are in hotaru so bigger containers can come later without changing them.
+enum HotaruEconomy {
+    static let perBottle = 6
+}
+
+extension Stage {
+    /// Stages on the north island. They open by lighting candles (1 candle = 1 bottle).
+    static let northIslandStages: [Stage] = [
+        Stage(
+            id: 101,
+            name: "SHORE",
+            subtitle: "First light",
+            description: "The shrine by the pier has waited in the dark. Bring it light.",
+            swingsRequired: 100,
+            cueConfig: CueConfigValues(interSwingSec: 2.0, useRandomInterval: false, randomRangeMin: 2.0, randomRangeMax: 4.0),
+            mapPosition: CGPoint(x: 0.68, y: 0.50)
+        ),
+        Stage(
+            id: 102,
+            name: "GROVE",
+            subtitle: "Among the trees",
+            description: "Shifting rhythm under the pines. Stay ready.",
+            swingsRequired: 200,
+            cueConfig: CueConfigValues(interSwingSec: 1.5, useRandomInterval: true, randomRangeMin: 1.2, randomRangeMax: 2.0),
+            mapPosition: CGPoint(x: 0.30, y: 0.36)
+        ),
+        Stage(
+            id: 103,
+            name: "PLAZA",
+            subtitle: "Stone and silence",
+            description: "Quick cues on the old stones. Strike clean.",
+            swingsRequired: 300,
+            cueConfig: CueConfigValues(interSwingSec: 1.0, useRandomInterval: true, randomRangeMin: 0.8, randomRangeMax: 1.5),
+            mapPosition: CGPoint(x: 0.51, y: 0.18)
+        ),
+    ]
+}

@@ -18,6 +18,26 @@ struct MainMapView: View {
     @State private var showFreePracticeSheet = false
     @State private var showFreePracticeBubble = false
     @State private var komainuFocusStage: Stage? = nil
+
+    // World: islands and the voyage boat (see WorldViews.swift)
+    @State private var camera: WorldCamera = .home
+    @State private var currentIsland: Island = .home
+    @State private var isSailing = false
+    @State private var sailStart: CGPoint = .zero
+    @State private var sailEnd: CGPoint = .zero
+    @State private var shimenawaHeld = 0
+    @State private var boatShimenawaTaken = false
+    @State private var awaitingLanding = false        // boat offshore at an island not yet landed on
+    @State private var ropeProgress: Double = 0       // shimenawa flying to the pier
+    @State private var ropeFlying = false
+    @State private var keepsakeFlight: KeepsakeFlight?
+    @State private var keepsakeProgress: Double = 0
+    @State private var bagPulse = false
+    @State private var sailProgress: Double = 0
+    @State private var landedIslands: Set<Int> = []
+    @State private var hotaruHeld = 0
+    @State private var showItemBag = false
+    @State private var showBoatBubble = false
     @State private var stageSwings: [Int: Int] = [:]
     @State private var stageChampions: [Int: StageChampionsEntry] = [:]
     @State private var avatarPosition: CGPoint = Stage.allStages[0].mapPosition
@@ -36,6 +56,13 @@ struct MainMapView: View {
     var body: some View {
         GeometryReader { geometry in
             ZStack {
+                // World layer: sea, island maps and everything on them, under the camera.
+                // The top bar and navigation below stay fixed on screen.
+                ZStack {
+                WorldOceanView(screen: geometry.size)
+                    .frame(width: geometry.size.width * 4, height: geometry.size.height * 5)
+                    .offset(y: -geometry.size.height / 2)
+
                 // Map background image
                 Image("MapVer0")
                     .resizable()
@@ -47,11 +74,31 @@ struct MainMapView: View {
                         withAnimation(.easeInOut(duration: 0.15)) {
                             selectedStage = nil
                             showFreePracticeBubble = false
+                            showBoatBubble = false
                             komainuFocusStage = nil
                             avatarFacingRight.toggle()
                         }
                     })
 
+                Image("newIslandMap")
+                    .interpolation(.none)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: geometry.size.width, height: geometry.size.height)
+                    .clipped()
+                    .ignoresSafeArea()
+                    .offset(y: WorldLayout.northIslandOffsetY * geometry.size.height)
+                    .onTapGesture {
+                        withAnimation(.easeInOut(duration: 0.15)) { showBoatBubble = false }
+                    }
+
+                // Unexplored sea stays dark; both islands and the route between are lit
+                WorldFogView(screen: geometry.size, origin: CGPoint(x: -1.5, y: -3.0))
+                    .frame(width: geometry.size.width * 4, height: geometry.size.height * 5)
+                    .offset(y: -geometry.size.height / 2)
+
+                // Home island content (unchanged)
+                ZStack {
                 // Stage nodes overlaid on map
                 ForEach(Stage.allStages) { stage in
                     let swings = stageSwings[stage.id] ?? 0
@@ -62,6 +109,7 @@ struct MainMapView: View {
                         isUnlocked: unlocked,
                         onTap: {
                             showFreePracticeBubble = false
+                            showBoatBubble = false
                             komainuFocusStage = nil
                             avatarFacingRight.toggle()
                             withAnimation(.easeInOut(duration: 0.15)) {
@@ -86,6 +134,7 @@ struct MainMapView: View {
                 FreePracticeShipView(
                     onTap: {
                         selectedStage = nil
+                        showBoatBubble = false
                         komainuFocusStage = nil
                         avatarFacingRight.toggle()
                         withAnimation(.easeInOut(duration: 0.15)) {
@@ -147,6 +196,8 @@ struct MainMapView: View {
                 let bubbleX = min(max(avatarX, 100), geometry.size.width - 100)
 
                 AvatarView(avatarName: selectedAvatar)
+                    .overlay { CarriedLightView(hotaruHeld: hotaruHeld) }
+                    .opacity(currentIsland == .home && !isSailing ? 1 : 0)
                     .scaleEffect(x: avatarFacingRight ? 1 : -1, y: 1)
                     .animation(.easeInOut(duration: 0.15), value: avatarFacingRight)
                     .offset(x: isAtBoat ? boatSway : 0, y: isAtBoat ? boatBob : 0)
@@ -191,6 +242,59 @@ struct MainMapView: View {
                         .transition(.opacity.combined(with: .scale(scale: 0.8)))
                         .zIndex(10)
                 }
+
+                // Voyage boat bubble: SET SAIL with a full bottle, otherwise the bottle's fill
+                if showBoatBubble && currentIsland == .home && !isSailing {
+                    Color.clear
+                        .frame(width: 0, height: 0)
+                        .overlay(alignment: .bottom) {
+                            BoatBubbleView(
+                                mode: hotaruHeld < HotaruEconomy.perBottle
+                                    ? .needBottle(Double(hotaruHeld % HotaruEconomy.perBottle) / Double(HotaruEconomy.perBottle))
+                                    : !boatShimenawaTaken ? .collect : .sail,
+                                onCollect: {
+                                    collectBoatShimenawa(from: CGPoint(x: bubbleX, y: avatarY - 70), screen: geometry.size)
+                                },
+                                onSail: setSail
+                            )
+                            .fixedSize()
+                        }
+                        .position(x: bubbleX, y: avatarY - 36)
+                        .transition(.opacity.combined(with: .scale(scale: 0.8)))
+                        .zIndex(10)
+                }
+
+                // Voyage boat, moored off the north-west shore
+                if currentIsland == .home && !isSailing {
+                    VoyageBoatView(
+                        ready: boatLit,
+                        bottleFill: Double(hotaruHeld % HotaruEconomy.perBottle) / Double(HotaruEconomy.perBottle),
+                        fullBottles: hotaruHeld / HotaruEconomy.perBottle,
+                        showsBottle: false,
+                        showsShimenawa: !boatShimenawaTaken,
+                        onTap: walkToBoat
+                    )
+                    .position(x: WorldLayout.homeBoat.x * geometry.size.width,
+                              y: WorldLayout.homeBoat.y * geometry.size.height)
+                    .zIndex(6)
+                }
+                }
+                .frame(width: geometry.size.width, height: geometry.size.height)
+                .allowsHitTesting(currentIsland == .home && !isSailing)
+
+                // North island content
+                northIslandContent(size: geometry.size)
+                    .frame(width: geometry.size.width, height: geometry.size.height)
+                    .offset(y: WorldLayout.northIslandOffsetY * geometry.size.height)
+                    .allowsHitTesting(currentIsland == .north && !isSailing)
+
+                if isSailing {
+                    SailingBoatView(progress: sailProgress, start: sailStart, end: sailEnd, screen: geometry.size)
+                }
+                }
+                .frame(width: geometry.size.width, height: geometry.size.height)
+                .scaleEffect(camera.scale)
+                .offset(camera.offset(in: geometry.size))
 
                 // Komainu focus overlay — enlarged icon + info, centered on screen
                 if let komainuStage = komainuFocusStage {
@@ -290,6 +394,34 @@ struct MainMapView: View {
 
                     // Navigation Bar
                     HStack(spacing: 0) {
+                        // Nimotsu (item bag): bottles of hotaru, omamori
+                        Button(action: {
+                            hotaruHeld = LocalStorageService.shared.getHotaruCount(for: hotaruUserId)
+                            showItemBag = true
+                        }) {
+                            VStack(spacing: 6) {
+                                Image("furoshikiSprite")
+                                    .interpolation(.none)
+                                    .resizable()
+                                    .frame(width: 36, height: 36)
+                                    .background {
+                                        if landingPromptActive {
+                                            Circle()
+                                                .fill(RadialGradient(colors: [Color(red: 0.85, green: 1.0, blue: 0.25).opacity(0.55), .clear],
+                                                                     center: .center, startRadius: 0, endRadius: 30))
+                                                .frame(width: 60, height: 60)
+                                        }
+                                    }
+                                    .scaleEffect(bagPulse ? 1.3 : 1)
+                                Text("NIMOTSU")
+                                    .font(.pixelify(size: 9, weight: .bold))
+                                    .foregroundColor(.white)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 12)
+                        }
+                        .buttonStyle(PixelButtonStyle())
+
                         // Tegami Button (inbox/announcements)
                         Button(action: {
                             showAnnouncements = true
@@ -408,6 +540,12 @@ struct MainMapView: View {
                 }
             }
         }
+        .overlay {
+            if let flight = keepsakeFlight {
+                FlyingKeepsakeView(progress: keepsakeProgress, sprite: flight.sprite,
+                                   from: flight.from, to: flight.to, size: CGSize(width: 64, height: 20))
+            }
+        }
         .onAppear {
             loadData()
             withAnimation(.easeInOut(duration: 2.0).repeatForever(autoreverses: true)) {
@@ -437,6 +575,7 @@ struct MainMapView: View {
                 }
                 // Reload data
                 stageSwings = LocalStorageService.shared.getStageSwings(for: userId)
+                hotaruHeld = LocalStorageService.shared.getHotaruCount(for: hotaruUserId)
                 lastSessionReport = LocalStorageService.shared.getLastSessionReport(for: userId)
                 // Move avatar to current stage after progress update
                 if let current = self.currentStage {
@@ -457,6 +596,16 @@ struct MainMapView: View {
                 }
             )
             .presentationBackground(.clear)
+        }
+        .sheet(isPresented: $showItemBag) {
+            ItemBagView(
+                hotaruHeld: hotaruHeld,
+                shimenawaHeld: shimenawaHeld,
+                onUseShimenawa: landingPromptActive ? {
+                    showItemBag = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { useShimenawa() }
+                } : nil
+            )
         }
         .sheet(isPresented: $showInsights) {
             InsightsView()
@@ -516,6 +665,7 @@ struct MainMapView: View {
             }
             stageSwings = LocalStorageService.shared.getStageSwings(for: userId)
         }
+        loadWorld()
         if let current = currentStage {
             avatarPosition = current.mapPosition
         }
@@ -523,6 +673,218 @@ struct MainMapView: View {
             await syncStageProgressFromServer()
             await checkAnnouncements()
             await fetchStageChampions()
+        }
+    }
+
+    // MARK: - World
+
+    /// Hotaru and island progress are saved under "guest" when there's no user id (see ActionView).
+    private var hotaruUserId: String { authViewModel.currentUser?.id ?? "guest" }
+
+    private func loadWorld() {
+        let store = LocalStorageService.shared
+        hotaruHeld = store.getHotaruCount(for: hotaruUserId)
+        landedIslands = store.getLandedIslands(for: hotaruUserId)
+        shimenawaHeld = store.getShimenawaHeld(for: hotaruUserId)
+        boatShimenawaTaken = store.hasTakenBoatShimenawa(for: hotaruUserId)
+        currentIsland = Island(rawValue: store.getCurrentIsland(for: hotaruUserId)) ?? .home
+        awaitingLanding = currentIsland == .north && !landedIslands.contains(Island.north.rawValue)
+        camera = .at(currentIsland)
+    }
+
+    /// Offshore at an island with a shimenawa in the bag: the bag and bubble invite using it.
+    private var landingPromptActive: Bool {
+        awaitingLanding && shimenawaHeld > 0 && currentIsland == .north && !isSailing
+    }
+
+    /// Take the shimenawa off the boat: it flies into the NIMOTSU icon.
+    private func collectBoatShimenawa(from start: CGPoint, screen: CGSize) {
+        LocalStorageService.shared.takeBoatShimenawa(for: hotaruUserId)
+        boatShimenawaTaken = true
+        shimenawaHeld = LocalStorageService.shared.getShimenawaHeld(for: hotaruUserId)
+
+        let navItems: CGFloat = authViewModel.isGuest ? 2 : 6
+        let bag = CGPoint(x: screen.width / navItems / 2, y: screen.height - 40)
+        keepsakeProgress = 0
+        keepsakeFlight = KeepsakeFlight(sprite: "shimenawaSprite", from: start, to: bag)
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        withAnimation(.easeIn(duration: 0.8)) { keepsakeProgress = 1 }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+            keepsakeFlight = nil
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            withAnimation(.spring(response: 0.25, dampingFraction: 0.5)) { bagPulse = true }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                withAnimation(.spring(response: 0.3, dampingFraction: 0.6)) { bagPulse = false }
+            }
+        }
+    }
+
+    /// Tie the shimenawa at the pier: the mist clears and the boat comes in to land.
+    private func useShimenawa() {
+        guard awaitingLanding else { return }
+        guard LocalStorageService.shared.useShimenawa(for: hotaruUserId) else {
+            UINotificationFeedbackGenerator().notificationOccurred(.error)
+            return
+        }
+        shimenawaHeld = LocalStorageService.shared.getShimenawaHeld(for: hotaruUserId)
+        ropeProgress = 0
+        ropeFlying = true
+        withAnimation(.easeInOut(duration: 0.9)) { ropeProgress = 1 }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) {
+            ropeFlying = false
+            LocalStorageService.shared.markLanded(Island.north.rawValue, for: hotaruUserId)
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            withAnimation(.spring(response: 0.6, dampingFraction: 0.6)) {
+                landedIslands = LocalStorageService.shared.getLandedIslands(for: hotaruUserId)
+            }
+            withAnimation(.easeInOut(duration: 1.2)) { awaitingLanding = false }
+        }
+    }
+
+    /// The lantern catches — and the shimenawa on deck starts to glow — when the
+    /// avatar reaches the boat carrying a full bottle.
+    private var boatLit: Bool {
+        currentIsland == .home && avatarPosition == WorldLayout.homeDock
+            && hotaruHeld >= HotaruEconomy.perBottle
+    }
+
+    /// Walk the avatar to the boat; on arrival the lantern lights (with a full
+    /// bottle) and the bubble offers SET SAIL — or shows the bottle still filling.
+    private func walkToBoat() {
+        selectedStage = nil
+        showFreePracticeBubble = false
+        komainuFocusStage = nil
+        let alreadyThere = avatarPosition == WorldLayout.homeDock
+        withAnimation(.easeInOut(duration: 0.4)) { avatarPosition = WorldLayout.homeDock }
+        DispatchQueue.main.asyncAfter(deadline: .now() + (alreadyThere ? 0 : 0.4)) {
+            if boatLit { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
+            withAnimation(.easeInOut(duration: 0.15)) { showBoatBubble.toggle() }
+        }
+    }
+
+    /// Zoom out, sail along the lit route, zoom into the other island.
+    /// The first landing on the north island plays the omamori gift.
+    private func setSail() {
+        guard !isSailing else { return }
+        let from = currentIsland
+        let to: Island = from == .home ? .north : .home
+        selectedStage = nil
+        showFreePracticeBubble = false
+        showBoatBubble = false
+        komainuFocusStage = nil
+        // Islands not yet landed on are approached only as far as their mist
+        let needsLanding = to == .north && !landedIslands.contains(Island.north.rawValue)
+        sailStart = from == .home
+            ? WorldLayout.world(WorldLayout.homeBoat, on: .home)
+            : WorldLayout.world(awaitingLanding ? WorldLayout.northOffshore : WorldLayout.northBoat, on: .north)
+        sailEnd = to == .home
+            ? WorldLayout.world(WorldLayout.homeBoat, on: .home)
+            : WorldLayout.world(needsLanding ? WorldLayout.northOffshore : WorldLayout.northBoat, on: .north)
+        sailProgress = 0
+        isSailing = true
+
+        Task { @MainActor in
+            withAnimation(.easeInOut(duration: 1.1)) {
+                camera = from == .home ? .overviewFromHome : .overviewFromNorth
+            }
+            try? await Task.sleep(nanoseconds: 1_100_000_000)
+
+            // Sail, with the camera drifting along toward the destination
+            withAnimation(.easeInOut(duration: 2.6)) {
+                sailProgress = 1
+                camera = from == .home ? .overviewFromNorth : .overviewFromHome
+            }
+            try? await Task.sleep(nanoseconds: 2_600_000_000)
+
+            currentIsland = to
+            awaitingLanding = needsLanding
+            if to == .home { avatarPosition = WorldLayout.homeDock }
+            LocalStorageService.shared.setCurrentIsland(to.rawValue, for: hotaruUserId)
+            withAnimation(.easeInOut(duration: 1.1)) { camera = .at(to) }
+            try? await Task.sleep(nanoseconds: 1_100_000_000)
+            isSailing = false
+
+            if needsLanding {
+                // Stopped at the mist: the bag holds the way in (or shows it's missing)
+                UIImpactFeedbackGenerator(style: .soft).impactOccurred()
+                if shimenawaHeld > 0 {
+                    withAnimation(.spring(response: 0.25, dampingFraction: 0.5)) { bagPulse = true }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                        withAnimation(.spring(response: 0.3, dampingFraction: 0.6)) { bagPulse = false }
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func northIslandContent(size: CGSize) -> some View {
+        let pier = CGPoint(x: WorldLayout.northShimenawa.x * size.width, y: WorldLayout.northShimenawa.y * size.height)
+        let offshore = CGPoint(x: WorldLayout.northOffshore.x * size.width, y: WorldLayout.northOffshore.y * size.height)
+        let moored = CGPoint(x: WorldLayout.northBoat.x * size.width, y: WorldLayout.northBoat.y * size.height)
+        let boatAt = awaitingLanding ? offshore : moored
+
+        ZStack {
+            // Gates waiting in the dark (candles and lighting come next)
+            ForEach(Stage.northIslandStages) { stage in
+                StageNodeView(stage: stage, swings: 0, isUnlocked: false, onTap: {})
+                    .position(x: stage.mapPosition.x * size.width, y: stage.mapPosition.y * size.height)
+            }
+
+            // Shimenawa tied over the pier: this island is open to you
+            if landedIslands.contains(Island.north.rawValue) {
+                Image("shimenawaSprite")
+                    .interpolation(.none)
+                    .resizable()
+                    .frame(width: 96, height: 30)
+                    .position(pier)
+                    .transition(.scale.combined(with: .opacity))
+            }
+
+            // Mist the boat can't pass without a shimenawa
+            if awaitingLanding {
+                MistBarrierView()
+                    .frame(width: size.width, height: size.height * 0.07)
+                    .position(x: size.width / 2, y: WorldLayout.northMistY * size.height)
+                    .transition(.opacity)
+            }
+
+            if ropeFlying {
+                FlyingKeepsakeView(progress: ropeProgress, sprite: "shimenawaSprite",
+                                   from: offshore, to: pier, size: CGSize(width: 96, height: 30))
+            }
+
+            if currentIsland == .north && !isSailing {
+                if !awaitingLanding {
+                    AvatarView(avatarName: selectedAvatar)
+                        .overlay { CarriedLightView(hotaruHeld: hotaruHeld) }
+                        .position(x: moored.x + 34, y: moored.y - 46)
+                        .transition(.opacity)
+                }
+
+                VoyageBoatView(ready: showBoatBubble || awaitingLanding, bottleFill: 0, fullBottles: 0,
+                               flipped: true, showsBottle: false,
+                               onTap: { withAnimation(.easeInOut(duration: 0.15)) { showBoatBubble.toggle() } })
+                    .position(boatAt)
+
+                // Offshore: use the shimenawa to land (or see it's missing). Docked: sail home.
+                if awaitingLanding || showBoatBubble {
+                    let anchor = awaitingLanding ? CGPoint(x: offshore.x, y: offshore.y - 30)
+                                                 : CGPoint(x: moored.x + 34, y: moored.y - 82)
+                    Color.clear
+                        .frame(width: 0, height: 0)
+                        .overlay(alignment: .bottom) {
+                            BoatBubbleView(
+                                mode: awaitingLanding ? .land(hasShimenawa: shimenawaHeld > 0) : .sail,
+                                onSail: setSail,
+                                onLand: useShimenawa
+                            )
+                            .fixedSize()
+                        }
+                        .position(anchor)
+                        .transition(.opacity.combined(with: .scale(scale: 0.8)))
+                }
+            }
         }
     }
 
@@ -642,6 +1004,112 @@ struct CampaignIconView: View {
                 }
         }
     }
+}
+
+/// Speech bubble at the voyage boat. No words except SET SAIL:
+///   .collect     — the shimenawa on deck, glowing: tap to take it into NIMOTSU
+///   .needBottle  — the bottle and its fill: what's still missing to sail
+///   .sail        — SET SAIL
+///   .land        — offshore: the shimenawa pulsing (tap to land), or its empty
+///                  outline when you have none (tap shakes), with sail-back
+struct BoatBubbleView: View {
+    enum Mode {
+        case collect
+        case needBottle(Double)
+        case sail
+        case land(hasShimenawa: Bool)
+    }
+
+    let mode: Mode
+    var onCollect: () -> Void = {}
+    var onSail: () -> Void = {}
+    var onLand: () -> Void = {}
+
+    @State private var shake: CGFloat = 0
+
+    var body: some View {
+        VStack(spacing: 0) {
+            content
+                .padding(.horizontal, 14)
+                .padding(.vertical, 12)
+                .background(Color.black.opacity(0.9))
+                .overlay(RoundedRectangle(cornerRadius: 0).stroke(Color.white, lineWidth: 2))
+
+            Triangle()
+                .fill(Color.white)
+                .frame(width: 12, height: 8)
+        }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        switch mode {
+        case .collect:
+            Button(action: onCollect) {
+                GlowingKeepsake(sprite: "shimenawaSprite", size: CGSize(width: 72, height: 22))
+                    .frame(width: 110, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        case .needBottle(let fill):
+            BottleGauge(fill: fill, fullBottles: 0)
+        case .sail:
+            sailButton
+        case .land(let has):
+            VStack(spacing: 10) {
+                if has {
+                    Button(action: onLand) {
+                        GlowingKeepsake(sprite: "shimenawaSprite", size: CGSize(width: 72, height: 22), strong: true)
+                            .frame(width: 110, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    // Missing: an empty outline where the shimenawa should be
+                    Button(action: missing) {
+                        Image("shimenawaSprite")
+                            .interpolation(.none)
+                            .resizable()
+                            .frame(width: 72, height: 22)
+                            .colorMultiply(.black)
+                            .opacity(0.5)
+                            .overlay(Rectangle().stroke(Color.white.opacity(0.35), style: StrokeStyle(lineWidth: 1, dash: [3, 3])))
+                            .offset(x: shake)
+                            .frame(width: 110, height: 44)
+                    }
+                    .buttonStyle(.plain)
+                    sailButton
+                }
+            }
+        }
+    }
+
+    private var sailButton: some View {
+        Button(action: onSail) {
+            Text("SET SAIL")
+                .font(.pixelify(size: 14, weight: .bold))
+                .foregroundColor(.black)
+                .frame(width: 120)
+                .padding(.vertical, 8)
+                .background(Color(red: 1.0, green: 0.72, blue: 0.38))
+                .overlay(RoundedRectangle(cornerRadius: 0).stroke(Color.white, lineWidth: 2))
+        }
+    }
+
+    private func missing() {
+        UINotificationFeedbackGenerator().notificationOccurred(.error)
+        withAnimation(.spring(response: 0.15, dampingFraction: 0.2)) { shake = 8 }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+            withAnimation(.spring(response: 0.2, dampingFraction: 0.4)) { shake = 0 }
+        }
+    }
+}
+
+/// An item flying from one screen point to another (see FlyingKeepsakeView).
+struct KeepsakeFlight {
+    let sprite: String
+    let from: CGPoint
+    let to: CGPoint
 }
 
 struct FreePracticeBubbleView: View {
