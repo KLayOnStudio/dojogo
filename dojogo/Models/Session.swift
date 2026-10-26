@@ -7,12 +7,14 @@ enum SessionMode: String, Codable {
 
 enum SensorMode: String, Codable, CaseIterable {
     case mount = "mount"   // Phone physically mounted on shinai
+    case sensor = "sensor" // External IMU on the shinai, over Bluetooth (ShinaiSensorManager)
     case phone = "phone"   // Holding phone alone, swinging shinai separately
     case other = "other"   // Something creative
 
     var displayName: String {
         switch self {
         case .mount: return "On Shinai"
+        case .sensor: return "Shinai Sensor"
         case .phone: return "Phone Only"
         case .other: return "Other"
         }
@@ -21,6 +23,7 @@ enum SensorMode: String, Codable, CaseIterable {
     var detail: String {
         switch self {
         case .mount: return "Phone mounted on shinai"
+        case .sensor: return "DojoGo sensor on your shinai (Bluetooth)"
         case .phone: return "Phone only, no shinai — shadow swinging"
         case .other: return "Something creative"
         }
@@ -29,6 +32,7 @@ enum SensorMode: String, Codable, CaseIterable {
     var icon: String {
         switch self {
         case .mount: return "iphone.and.arrow.forward"
+        case .sensor: return "sensor.tag.radiowaves.forward"
         case .phone: return "iphone"
         case .other: return "questionmark.circle"
         }

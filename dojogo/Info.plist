@@ -21,6 +21,8 @@
 		<string>PixelifySans-Medium.ttf</string>
 		<string>PixelifySans-SemiBold.ttf</string>
 	</array>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>DojoGo connects to a motion sensor on your shinai over Bluetooth to analyze your swings.</string>
 	<key>NSMotionUsageDescription</key>
 	<string>DojoGo uses motion sensors to analyze your kendo sword swings and provide performance feedback.</string>
 </dict>

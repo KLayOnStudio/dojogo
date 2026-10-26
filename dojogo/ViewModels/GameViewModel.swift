@@ -11,12 +11,16 @@ class GameViewModel: ObservableObject {
     // Live swing count (updated periodically during session)
     @Published var liveSwingCount: Int = 0
 
-    // IMU Manager (simulator uses mock, device uses real CoreMotion)
+    // Phone IMU (simulator uses mock, device uses real CoreMotion)
     #if targetEnvironment(simulator)
-    private var imuManager = MockIMUManager()
+    private let phoneIMU = MockIMUManager()
     #else
-    private var imuManager = RealIMUManager()
+    private let phoneIMU = RealIMUManager()
     #endif
+
+    /// Where this session's samples come from: the phone, or the shinai sensor (Bluetooth).
+    private var imuSource: IMUSource?
+    private var imuManager: IMUSource { imuSource ?? phoneIMU }
 
     // Swing detection and integration
     private let swingDetector = SwingDetector()
@@ -72,6 +76,9 @@ class GameViewModel: ObservableObject {
     }
 
     func startSession(userId: String) {
+        let sensor = ShinaiSensorManager.shared
+        imuSource = sensorMode == .sensor && sensor.isConnected ? sensor : phoneIMU
+
         isSessionActive = true
         sessionStartTime = Date()
         sessionStats = nil
@@ -193,7 +200,8 @@ class GameViewModel: ObservableObject {
             mode: isGuidedMode ? .guided : .free,
             stageId: currentStageId,
             sensorMode: sensorMode,
-            deviceModel: sensorMode == .mount ? Self.deviceModelIdentifier() : nil
+            deviceModel: sensorMode == .mount ? Self.deviceModelIdentifier()
+                : sensorMode == .sensor ? ShinaiSensorManager.shared.deviceDescription : nil
         )
 
         currentSession = session

@@ -319,4 +319,6 @@ class MockIMUManager: ObservableObject {
     }
 }
 
+extension MockIMUManager: IMUSource {}
+
 #endif

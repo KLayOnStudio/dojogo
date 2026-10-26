@@ -3,7 +3,12 @@ import SwiftUI
 struct SensorModePickerView: View {
     @Binding var isPresented: Bool
     @State private var selected: SensorMode = LocalStorageService.shared.getLastSensorMode()
+    @State private var showSensorSetup = false
+    @ObservedObject private var sensor = ShinaiSensorManager.shared
     let onConfirm: (SensorMode) -> Void
+
+    /// The shinai sensor must be connected before a session can use it.
+    private var canConfirm: Bool { selected != .sensor || sensor.isConnected }
 
     var body: some View {
         ZStack {
@@ -53,11 +58,17 @@ struct SensorModePickerView: View {
                         }
                     }
                     .padding(.horizontal, 32)
+
+                    if selected == .sensor {
+                        sensorStatus
+                            .padding(.horizontal, 32)
+                    }
                 }
 
                 Spacer()
 
                 Button(action: {
+                    guard canConfirm else { return }
                     LocalStorageService.shared.saveLastSensorMode(selected)
                     isPresented = false
                     onConfirm(selected)
@@ -72,10 +83,43 @@ struct SensorModePickerView: View {
                             RoundedRectangle(cornerRadius: 0)
                                 .stroke(Color.white, lineWidth: 2)
                         )
+                        .opacity(canConfirm ? 1 : 0.35)
                 }
+                .disabled(!canConfirm)
                 .padding(.horizontal, 32)
                 .padding(.bottom, 48)
             }
+        }
+        .onAppear {
+            if selected == .sensor { sensor.connectRemembered() }
+        }
+        .onChange(of: selected) { _, mode in
+            if mode == .sensor { sensor.connectRemembered() }
+        }
+        .sheet(isPresented: $showSensorSetup) {
+            SensorDebugView()
+        }
+    }
+
+    private var sensorStatus: some View {
+        Button(action: { showSensorSetup = true }) {
+            HStack(spacing: 10) {
+                Circle()
+                    .fill(sensor.isConnected ? Color.green : Color.white.opacity(0.3))
+                    .frame(width: 8, height: 8)
+                Text(sensor.isConnected
+                     ? "\(sensor.connectedName ?? "Sensor") · \(sensor.stats.samplesPerSec) Hz"
+                     : "NOT CONNECTED")
+                    .font(.pixelify(size: 12, weight: .bold))
+                    .foregroundColor(.white.opacity(0.8))
+                Spacer()
+                Text(sensor.isConnected ? "TEST" : "CONNECT")
+                    .font(.pixelify(size: 12, weight: .bold))
+                    .foregroundColor(.yellow)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .overlay(RoundedRectangle(cornerRadius: 0).stroke(Color.white.opacity(0.2), lineWidth: 1))
         }
     }
 }

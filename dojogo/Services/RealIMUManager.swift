@@ -148,4 +148,6 @@ class RealIMUManager: ObservableObject {
     }
 }
 
+extension RealIMUManager: IMUSource {}
+
 #endif
