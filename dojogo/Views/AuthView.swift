@@ -104,6 +104,15 @@ struct AuthView: View {
                 .frame(width: geometry.size.width, height: geometry.size.height)
             }
         }
+        #if DEBUG
+        .onAppear {
+            // Simulator testing: launch with -autoGuest to skip straight to the map
+            if ProcessInfo.processInfo.arguments.contains("-autoGuest") && !authViewModel.isAuthenticated {
+                // Wait until this screen can present the map
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) { authViewModel.enterGuestMode() }
+            }
+        }
+        #endif
         .fullScreenCover(isPresented: $authViewModel.isAuthenticated) {
             MainMapView()
                 .environmentObject(authViewModel)

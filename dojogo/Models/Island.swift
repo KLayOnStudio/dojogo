@@ -31,8 +31,13 @@ enum WorldLayout {
 
     /// Shimenawa hangs over the pier once you've landed (north island coordinates).
     static let northShimenawa = CGPoint(x: 0.533, y: 0.64)
+    /// Where the avatar stands once landed: on the dock at the land end of the pier
+    /// (north island coordinates, avatar center).
+    static let northDockStand = CGPoint(x: 0.56, y: 0.56)
+    /// The dock's stage: the island's first, lit together with the port.
+    static let northDockStageId = 101
     /// Center of the pool of light the shimenawa opens around the port (north island coordinates).
-    static let northPortLight = CGPoint(x: 0.53, y: 0.63)
+    static let northPortLight = CGPoint(x: 0.49, y: 0.62)
 
     /// Voyage waypoints, in WORLD units: the boat rounds the home island's
     /// north-west shore (bending past `homeSailBend`) to `homeSailTop`, just

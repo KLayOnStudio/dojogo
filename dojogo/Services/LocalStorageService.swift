@@ -252,6 +252,16 @@ class LocalStorageService: ObservableObject {
         return true
     }
 
+    #if DEBUG
+    /// Testing only: undo the voyage — not landed anywhere, no shimenawa held,
+    /// the boat's shimenawa back on deck, and back on the home island.
+    func resetWorldForTesting(for userId: String) {
+        for prefix in [landedIslandsKeyPrefix, shimenawaHeldKeyPrefix, boatShimenawaTakenKeyPrefix, currentIslandKeyPrefix] {
+            userDefaults.removeObject(forKey: prefix + userId)
+        }
+    }
+    #endif
+
     /// The island the map opens on (where the user last was).
     func getCurrentIsland(for userId: String) -> Int {
         let v = userDefaults.integer(forKey: currentIslandKeyPrefix + userId)

@@ -29,6 +29,8 @@ struct MainMapView: View {
     @State private var sailClock: Double = 0
     /// 0 → 1: the pool of light around the north island's port (lit once landed).
     @State private var portLight: CGFloat = 0
+    /// From tying the shimenawa until the boat has docked (hides the offshore bubble).
+    @State private var isLanding = false
     @State private var shimenawaHeld = 0
     @State private var boatShimenawaTaken = false
     @State private var awaitingLanding = false        // boat offshore at an island not yet landed on
@@ -95,8 +97,10 @@ struct MainMapView: View {
                         withAnimation(.easeInOut(duration: 0.15)) { showBoatBubble = false }
                     }
 
-                // Unexplored sea stays dark; both islands and the route between are lit
-                WorldFogView(screen: geometry.size, origin: CGPoint(x: -1.5, y: -3.0))
+                // Uncharted waters stay dark, the north island included until its port is lit.
+                // The layer is 4×5 screens centered on the home map and lifted half a screen,
+                // so its top-left is world (-1.5, -2.5).
+                WorldFogView(screen: geometry.size, origin: CGPoint(x: -1.5, y: -2.5), portLight: portLight)
                     .frame(width: geometry.size.width * 4, height: geometry.size.height * 5)
                     .offset(y: -geometry.size.height / 2)
 
@@ -294,6 +298,8 @@ struct MainMapView: View {
                 if isSailing {
                     SailingBoatView(position: sailBoat, facingLeft: sailFacingLeft, clock: sailClock,
                                     screen: geometry.size, avatarName: selectedAvatar)
+                        // Same screen-sized frame as the island layers, so world positions line up
+                        .frame(width: geometry.size.width, height: geometry.size.height)
                 }
                 }
                 .frame(width: geometry.size.width, height: geometry.size.height)
@@ -425,6 +431,12 @@ struct MainMapView: View {
                             .padding(.vertical, 12)
                         }
                         .buttonStyle(PixelButtonStyle())
+                        #if DEBUG
+                        // Testing only: long-press to reset the voyage (see resetWorldForTesting)
+                        .simultaneousGesture(LongPressGesture(minimumDuration: 1.5).onEnded { _ in
+                            resetWorldForTesting()
+                        })
+                        #endif
 
                         // Tegami Button (inbox/announcements)
                         Button(action: {
@@ -556,6 +568,9 @@ struct MainMapView: View {
         }
         .onAppear {
             loadData()
+            #if DEBUG
+            runWorldDebugLaunchOptions()
+            #endif
             withAnimation(.easeInOut(duration: 2.0).repeatForever(autoreverses: true)) {
                 boatBob = -3
             }
@@ -708,6 +723,54 @@ struct MainMapView: View {
         camera = awaitingLanding ? .northArrival : .at(currentIsland)
     }
 
+    #if DEBUG
+    /// Testing only (debug builds): back home, the shimenawa back on the boat, the
+    /// north island not landed, and at least a full bottle, so the whole voyage
+    /// and landing can be replayed.
+    private func resetWorldForTesting() {
+        guard !isSailing else { return }
+        LocalStorageService.shared.resetWorldForTesting(for: hotaruUserId)
+        if LocalStorageService.shared.getHotaruCount(for: hotaruUserId) < HotaruEconomy.perBottle {
+            LocalStorageService.shared.addHotaru(HotaruEconomy.perBottle, for: hotaruUserId)
+        }
+        showBoatBubble = false
+        loadWorld()
+        avatarPosition = currentStage?.mapPosition ?? avatarPosition
+        UINotificationFeedbackGenerator().notificationOccurred(.warning)
+    }
+
+    /// Simulator/device testing of the voyage, from launch arguments:
+    ///   -worldDebug  grant a full bottle and take the boat's shimenawa
+    ///   -autoSail    set sail 2 s after the map appears
+    ///   -autoLand    tie the shimenawa as soon as the boat stops at the mist
+    ///   -autoReturn  (with -autoLand) sail home again 4 s after landing
+    private func runWorldDebugLaunchOptions() {
+        let args = ProcessInfo.processInfo.arguments
+        let store = LocalStorageService.shared
+        if args.contains("-worldDebug") {
+            if store.getHotaruCount(for: hotaruUserId) < HotaruEconomy.perBottle {
+                store.addHotaru(HotaruEconomy.perBottle, for: hotaruUserId)
+            }
+            store.takeBoatShimenawa(for: hotaruUserId)
+            loadWorld()
+        }
+        if args.contains("-autoSail") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { setSail() }
+        }
+        if args.contains("-autoLand") {
+            Task { @MainActor in
+                while !(awaitingLanding && !isSailing) { try? await Task.sleep(nanoseconds: 200_000_000) }
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                useShimenawa()
+                if args.contains("-autoReturn") {
+                    try? await Task.sleep(nanoseconds: 4_000_000_000)
+                    setSail()
+                }
+            }
+        }
+    }
+    #endif
+
     /// Offshore at an island with a shimenawa in the bag: the bag and bubble invite using it.
     private var landingPromptActive: Bool {
         awaitingLanding && shimenawaHeld > 0 && currentIsland == .north && !isSailing
@@ -745,6 +808,7 @@ struct MainMapView: View {
             return
         }
         shimenawaHeld = LocalStorageService.shared.getShimenawaHeld(for: hotaruUserId)
+        isLanding = true
         ropeProgress = 0
         ropeFlying = true
         withAnimation(.easeInOut(duration: 0.9)) { ropeProgress = 1 }
@@ -760,6 +824,7 @@ struct MainMapView: View {
                     awaitingLanding = false
                     camera = .north
                 }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) { isLanding = false }
             }
         }
     }
@@ -813,13 +878,13 @@ struct MainMapView: View {
         Task { @MainActor in
             if from == .home {
                 // 1. Round the shore to the top center of the screen, then zoom out
-                let raised = WorldCamera.pinning(top, atScreenY: 0.12, scale: 1)
+                let raised = WorldCamera.pinning(top, atScreenY: 0.24, scale: 1)
                 await sailLeg(1.6, boat: { SailingBoatView.curve(homeBoat, bend, top, $0) },
                               camera: { t, _ in WorldCamera.home.interpolated(to: raised, t) })
                 await sailLeg(1.0, boat: { _ in top },
-                              camera: { t, _ in .pinning(top, atScreenY: 0.12, scale: 1 + (scale - 1) * t) })
+                              camera: { t, _ in .pinning(top, atScreenY: 0.24, scale: 1 + (scale - 1) * t) })
                 // 2. Sail slowly north as the screen pans along, ending near the south port
-                let wide = WorldCamera.pinning(top, atScreenY: 0.12, scale: scale)
+                let wide = WorldCamera.pinning(top, atScreenY: 0.24, scale: scale)
                 await sailLeg(4.0, boat: { SailingBoatView.curve(top, CGPoint(x: 0.6, y: -0.2), offshore, $0) },
                               camera: { t, _ in wide.interpolated(to: .northArrival, t) })
                 // Already landed: glide in to the pier as the island fills the screen
@@ -894,15 +959,14 @@ struct MainMapView: View {
         let boatAt = awaitingLanding ? offshore : moored
 
         ZStack {
-            // Gates waiting in the dark (candles and lighting come next)
+            // Gates are drawn above the fog, so only show the ones in light: SHORE once the
+            // port is lit; the others stay hidden until their areas are lit (coming next)
             ForEach(Stage.northIslandStages) { stage in
+                let inLight = stage.id == WorldLayout.northDockStageId
                 StageNodeView(stage: stage, swings: 0, isUnlocked: false, onTap: {})
                     .position(x: stage.mapPosition.x * size.width, y: stage.mapPosition.y * size.height)
+                    .opacity(inLight ? Double(portLight) : 0)
             }
-
-            // The island stays dark until a shimenawa is tied; then the port is lit for good
-            IslandFogView(portLight: portLight)
-                .frame(width: size.width, height: size.height)
 
             // Shimenawa tied over the pier: this island is open to you
             if landedIslands.contains(Island.north.rawValue) {
@@ -931,7 +995,9 @@ struct MainMapView: View {
                 if !awaitingLanding {
                     AvatarView(avatarName: selectedAvatar)
                         .overlay { CarriedLightView(hotaruHeld: hotaruHeld) }
-                        .position(x: moored.x + 34, y: moored.y - 46)
+                        // Standing on the dock, at the land end of the pier
+                        .position(x: WorldLayout.northDockStand.x * size.width,
+                                  y: WorldLayout.northDockStand.y * size.height)
                         .transition(.opacity)
                 }
 
@@ -951,7 +1017,7 @@ struct MainMapView: View {
                     .position(boatAt)
 
                 // Offshore: use the shimenawa to land (or see it's missing). Docked: sail home.
-                if awaitingLanding || showBoatBubble {
+                if (awaitingLanding || showBoatBubble) && !isLanding {
                     let anchor = awaitingLanding ? CGPoint(x: offshore.x, y: offshore.y - 30)
                                                  : CGPoint(x: moored.x + 34, y: moored.y - 82)
                     Color.clear

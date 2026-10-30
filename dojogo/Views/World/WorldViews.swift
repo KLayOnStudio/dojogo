@@ -72,14 +72,23 @@ struct WorldOceanView: View {
     }
 }
 
-/// Darkness over unexplored sea. Lit: both island maps and the route between them.
-struct WorldFogView: View {
+/// Darkness over uncharted waters, the north island included. Lit: the home
+/// island, the route north up to the mist off the north island's south port,
+/// and — once a shimenawa is tied — a pool of light around that port.
+/// `portLight` 0 → 1 opens the port's light (animatable); it stays lit after.
+struct WorldFogView: View, Animatable {
     let screen: CGSize
     let origin: CGPoint   // world point (screen units) at this view's top-left
+    var portLight: CGFloat
+
+    var animatableData: CGFloat {
+        get { portLight }
+        set { portLight = newValue }
+    }
 
     var body: some View {
         Canvas { ctx, size in
-            ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(.black.opacity(0.78)))
+            ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(.black.opacity(0.9)))
             ctx.blendMode = .destinationOut
             let feather = screen.height * 0.18
             for lit in litRects() {
@@ -90,6 +99,20 @@ struct WorldFogView: View {
                              with: .color(.black.opacity(i == 0 ? 1 : 0.18)))
                 }
             }
+
+            guard portLight > 0 else { return }
+            // The port: an ellipse of light, solid in the middle, soft at the rim
+            let port = WorldLayout.world(WorldLayout.northPortLight, on: .north)
+            let c = CGPoint(x: (port.x - origin.x) * screen.width, y: (port.y - origin.y) * screen.height)
+            let rx = 0.30 * screen.width * portLight
+            let ry = 0.16 * screen.height * portLight
+            ctx.translateBy(x: c.x, y: c.y)
+            ctx.scaleBy(x: 1, y: ry / rx)
+            ctx.fill(Path(ellipseIn: CGRect(x: -rx, y: -rx, width: 2 * rx, height: 2 * rx)),
+                     with: .radialGradient(Gradient(stops: [.init(color: .black, location: 0),
+                                                            .init(color: .black, location: 0.55),
+                                                            .init(color: .black.opacity(0), location: 1)]),
+                                           center: .zero, startRadius: 0, endRadius: rx))
         }
         .allowsHitTesting(false)
     }
@@ -99,10 +122,11 @@ struct WorldFogView: View {
             CGRect(x: (x - origin.x) * screen.width, y: (y - origin.y) * screen.height,
                    width: w * screen.width, height: h * screen.height)
         }
+        // The route reaches up to the mist below the north island's pier
+        let mist = WorldLayout.northMistY + WorldLayout.northIslandOffsetY
         return [
             rect(0, 0, 1, 1),                                     // home island
-            rect(0, WorldLayout.northIslandOffsetY, 1, 1),        // north island
-            rect(0.05, -0.3, 0.9, 0.55),                          // route between them
+            rect(0.05, mist, 0.9, 0.25 - mist),                   // route north, to the mist
         ]
     }
 }
@@ -233,51 +257,6 @@ struct SailingBoatView: View {
         let m = 1 - t
         return CGPoint(x: m * m * a.x + 2 * m * t * control.x + t * t * b.x,
                        y: m * m * a.y + 2 * m * t * control.y + t * t * b.y)
-    }
-}
-
-// MARK: - Island fog
-
-/// Opaque darkness over an island you haven't opened up. `portLight` 0 → 1
-/// clears a soft pool of light around the pier (animatable), which stays lit.
-/// Drawn in the island's own coordinates (its map fills the frame).
-struct IslandFogView: View, Animatable {
-    var portLight: CGFloat
-
-    var animatableData: CGFloat {
-        get { portLight }
-        set { portLight = newValue }
-    }
-
-    static let night = Color(red: 0.03, green: 0.05, blue: 0.07)
-
-    var body: some View {
-        Canvas { ctx, size in
-            // The island's land, sand and shallows, with a soft edge into the sea
-            let land = CGRect(x: 0.17 * size.width, y: 0.04 * size.height,
-                              width: 0.71 * size.width, height: 0.72 * size.height)
-            let feather = size.width * 0.06
-            for i in 0..<5 {
-                let grow = feather * CGFloat(i) / 4
-                ctx.fill(Path(roundedRect: land.insetBy(dx: -grow, dy: -grow), cornerRadius: 30 + grow),
-                         with: .color(Self.night.opacity(i == 0 ? 0.96 : 0.25)))
-            }
-
-            guard portLight > 0 else { return }
-            // Pool of light around the pier: an ellipse, solid in the middle, soft at the rim
-            let c = CGPoint(x: WorldLayout.northPortLight.x * size.width, y: WorldLayout.northPortLight.y * size.height)
-            let rx = 0.27 * size.width * portLight
-            let ry = 0.13 * size.height * portLight
-            ctx.blendMode = .destinationOut
-            ctx.translateBy(x: c.x, y: c.y)
-            ctx.scaleBy(x: 1, y: ry / rx)
-            ctx.fill(Path(ellipseIn: CGRect(x: -rx, y: -rx, width: 2 * rx, height: 2 * rx)),
-                     with: .radialGradient(Gradient(stops: [.init(color: .black, location: 0),
-                                                            .init(color: .black, location: 0.6),
-                                                            .init(color: .black.opacity(0), location: 1)]),
-                                           center: .zero, startRadius: 0, endRadius: rx))
-        }
-        .allowsHitTesting(false)
     }
 }
 
