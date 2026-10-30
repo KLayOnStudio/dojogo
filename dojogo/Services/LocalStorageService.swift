@@ -211,7 +211,8 @@ class LocalStorageService: ObservableObject {
 
     // MARK: - World (islands)
 
-    /// Islands the user has landed on (the omamori gift happens on the first landing).
+    /// Islands the user has landed on. Once landed (shimenawa tied at the pier),
+    /// the boat docks there freely on every later voyage.
     func getLandedIslands(for userId: String) -> Set<Int> {
         Set(userDefaults.array(forKey: landedIslandsKeyPrefix + userId) as? [Int] ?? [])
     }
@@ -239,12 +240,15 @@ class LocalStorageService: ObservableObject {
         userDefaults.set(getShimenawaHeld(for: userId) + 1, forKey: shimenawaHeldKeyPrefix + userId)
     }
 
-    /// Spends one shimenawa to land; returns false if none are held.
+    /// Ties a shimenawa at the island's pier: spends one and marks the island landed
+    /// in the same step, so a used rope can never leave the island unopened.
+    /// Returns false if none are held.
     @discardableResult
-    func useShimenawa(for userId: String) -> Bool {
+    func landWithShimenawa(on island: Int, for userId: String) -> Bool {
         let held = getShimenawaHeld(for: userId)
         guard held > 0 else { return false }
         userDefaults.set(held - 1, forKey: shimenawaHeldKeyPrefix + userId)
+        markLanded(island, for: userId)
         return true
     }
 

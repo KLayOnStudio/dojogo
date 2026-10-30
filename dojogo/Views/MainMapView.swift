@@ -289,7 +289,8 @@ struct MainMapView: View {
                     .allowsHitTesting(currentIsland == .north && !isSailing)
 
                 if isSailing {
-                    SailingBoatView(progress: sailProgress, start: sailStart, end: sailEnd, screen: geometry.size)
+                    SailingBoatView(progress: sailProgress, start: sailStart, end: sailEnd,
+                                    screen: geometry.size, avatarName: selectedAvatar)
                 }
                 }
                 .frame(width: geometry.size.width, height: geometry.size.height)
@@ -546,6 +547,10 @@ struct MainMapView: View {
                                    from: flight.from, to: flight.to, size: CGSize(width: 64, height: 20))
             }
         }
+        .onChange(of: authViewModel.currentUser?.id) { _ in
+            // World progress is saved per user; reload if the account arrives after the map
+            if !isSailing { loadWorld() }
+        }
         .onAppear {
             loadData()
             withAnimation(.easeInOut(duration: 2.0).repeatForever(autoreverses: true)) {
@@ -684,9 +689,15 @@ struct MainMapView: View {
     private func loadWorld() {
         let store = LocalStorageService.shared
         hotaruHeld = store.getHotaruCount(for: hotaruUserId)
-        landedIslands = store.getLandedIslands(for: hotaruUserId)
         shimenawaHeld = store.getShimenawaHeld(for: hotaruUserId)
         boatShimenawaTaken = store.hasTakenBoatShimenawa(for: hotaruUserId)
+        // Repair saves from before landing was atomic: the boat's shimenawa (the only
+        // one so far) was taken and is gone, so it was tied at the north island's pier.
+        if boatShimenawaTaken && shimenawaHeld == 0
+            && !store.getLandedIslands(for: hotaruUserId).contains(Island.north.rawValue) {
+            store.markLanded(Island.north.rawValue, for: hotaruUserId)
+        }
+        landedIslands = store.getLandedIslands(for: hotaruUserId)
         currentIsland = Island(rawValue: store.getCurrentIsland(for: hotaruUserId)) ?? .home
         awaitingLanding = currentIsland == .north && !landedIslands.contains(Island.north.rawValue)
         camera = .at(currentIsland)
@@ -722,7 +733,8 @@ struct MainMapView: View {
     /// Tie the shimenawa at the pier: the mist clears and the boat comes in to land.
     private func useShimenawa() {
         guard awaitingLanding else { return }
-        guard LocalStorageService.shared.useShimenawa(for: hotaruUserId) else {
+        // Saved before the animation plays, so leaving mid-flight can't lose the landing
+        guard LocalStorageService.shared.landWithShimenawa(on: Island.north.rawValue, for: hotaruUserId) else {
             UINotificationFeedbackGenerator().notificationOccurred(.error)
             return
         }
@@ -732,7 +744,6 @@ struct MainMapView: View {
         withAnimation(.easeInOut(duration: 0.9)) { ropeProgress = 1 }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) {
             ropeFlying = false
-            LocalStorageService.shared.markLanded(Island.north.rawValue, for: hotaruUserId)
             UINotificationFeedbackGenerator().notificationOccurred(.success)
             withAnimation(.spring(response: 0.6, dampingFraction: 0.6)) {
                 landedIslands = LocalStorageService.shared.getLandedIslands(for: hotaruUserId)
@@ -762,8 +773,8 @@ struct MainMapView: View {
         }
     }
 
-    /// Zoom out, sail along the lit route, zoom into the other island.
-    /// The first landing on the north island plays the omamori gift.
+    /// Zoom out onto the boat, follow it (avatar on deck) along the lit route,
+    /// zoom into the other island. An island not yet landed on stops at its mist.
     private func setSail() {
         guard !isSailing else { return }
         let from = currentIsland
@@ -784,17 +795,23 @@ struct MainMapView: View {
         isSailing = true
 
         Task { @MainActor in
-            withAnimation(.easeInOut(duration: 1.1)) {
-                camera = from == .home ? .overviewFromHome : .overviewFromNorth
+            let start = sailStart, end = sailEnd
+            withAnimation(.easeInOut(duration: 1.0)) {
+                camera = .following(boatAt: start)
             }
-            try? await Task.sleep(nanoseconds: 1_100_000_000)
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
 
-            // Sail, with the camera drifting along toward the destination
-            withAnimation(.easeInOut(duration: 2.6)) {
-                sailProgress = 1
-                camera = from == .home ? .overviewFromNorth : .overviewFromHome
+            // Sail: step the boat every frame and keep the camera on it
+            let duration = 3.4
+            let began = Date()
+            while true {
+                let t = min(Date().timeIntervalSince(began) / duration, 1)
+                let eased = t < 0.5 ? 2 * t * t : 1 - pow(-2 * t + 2, 2) / 2
+                sailProgress = eased
+                camera = .following(boatAt: SailingBoatView.point(at: eased, from: start, to: end).0)
+                if t >= 1 { break }
+                try? await Task.sleep(nanoseconds: 16_000_000)
             }
-            try? await Task.sleep(nanoseconds: 2_600_000_000)
 
             currentIsland = to
             awaitingLanding = needsLanding

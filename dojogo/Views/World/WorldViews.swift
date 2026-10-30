@@ -22,6 +22,12 @@ struct WorldCamera: Equatable {
 
     static func at(_ island: Island) -> WorldCamera { island == .home ? .home : .north }
 
+    /// During a voyage: zoomed out a little, tracking the boat. It follows the
+    /// boat fully north–south but only half its sideways swing, to stay calm.
+    static func following(boatAt p: CGPoint) -> WorldCamera {
+        WorldCamera(scale: 0.75, center: CGPoint(x: 0.5 + (p.x - 0.5) * 0.5, y: p.y))
+    }
+
     /// Offset to apply after a center-anchored scaleEffect of a screen-sized world layer.
     func offset(in size: CGSize) -> CGSize {
         CGSize(width: (0.5 - center.x) * size.width * scale,
@@ -180,38 +186,44 @@ struct BottleGauge: View {
 
 // MARK: - Sailing
 
-/// The boat crossing between islands. `progress` 0 → 1 runs from `start` to
-/// `end` (world screen units) along a gentle curve through the lit route (animatable).
-struct SailingBoatView: View, Animatable {
+/// The boat crossing between islands, with the avatar on deck. `progress` 0 → 1
+/// runs from `start` to `end` (world screen units) along a gentle curve through
+/// the lit route. MainMapView steps `progress` every frame so the camera can follow.
+struct SailingBoatView: View {
     var progress: Double
     let start: CGPoint
     let end: CGPoint
     let screen: CGSize
-
-    var animatableData: Double {
-        get { progress }
-        set { progress = newValue }
-    }
+    var avatarName: String = LocalStorageService.shared.getSelectedAvatar()
 
     var body: some View {
-        let (p, heading) = point(at: progress)
-        Image("kobuneLitSprite")
-            .interpolation(.none)
-            .resizable()
-            .frame(width: 56, height: 42)
-            .scaleEffect(x: heading < 0 ? -1 : 1, y: 1)
-            .background(
-                Circle()
-                    .fill(RadialGradient(colors: [Color(red: 1, green: 0.75, blue: 0.4).opacity(0.45), .clear],
-                                         center: .center, startRadius: 0, endRadius: 40))
-                    .frame(width: 80, height: 80)
-            )
-            .position(x: p.x * screen.width, y: p.y * screen.height)
-            .allowsHitTesting(false)
+        let (p, heading) = Self.point(at: progress, from: start, to: end)
+        // A slow rocking on the waves
+        let bob = 2 * sin(progress * .pi * 10)
+        ZStack {
+            Image("kobuneLitSprite")
+                .interpolation(.none)
+                .resizable()
+                .frame(width: 56, height: 42)
+            AvatarView(avatarName: avatarName)
+                .scaleEffect(0.55)
+                .offset(y: -22)
+        }
+        .scaleEffect(x: heading < 0 ? -1 : 1, y: 1)
+        .offset(y: bob)
+        .background(
+            Circle()
+                .fill(RadialGradient(colors: [Color(red: 1, green: 0.75, blue: 0.4).opacity(0.45), .clear],
+                                     center: .center, startRadius: 0, endRadius: 40))
+                .frame(width: 80, height: 80)
+        )
+        .position(x: p.x * screen.width, y: p.y * screen.height)
+        .allowsHitTesting(false)
     }
 
     /// Cubic curve through the route between the islands, in world screen units.
-    private func point(at t: Double) -> (CGPoint, CGFloat) {
+    /// Returns the point and its horizontal heading (sign = facing direction).
+    static func point(at t: Double, from start: CGPoint, to end: CGPoint) -> (CGPoint, CGFloat) {
         let c1 = CGPoint(x: 0.10, y: -0.02), c2 = CGPoint(x: 0.55, y: -0.12)
         let northbound = end.y < start.y
         let pts = northbound ? [start, c1, c2, end] : [start, c2, c1, end]
