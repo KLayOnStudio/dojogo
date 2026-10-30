@@ -16,16 +16,26 @@ struct WorldCamera: Equatable {
 
     static let home = WorldCamera(scale: 1, center: CGPoint(x: 0.5, y: 0.5))
     static let north = WorldCamera(scale: 1, center: CGPoint(x: 0.5, y: 0.5 + WorldLayout.northIslandOffsetY))
-    /// Zoomed out to half size, nudged north so the new island peeks in.
-    static let overviewFromHome = WorldCamera(scale: 0.5, center: CGPoint(x: 0.5, y: 0.15))
-    static let overviewFromNorth = WorldCamera(scale: 0.5, center: CGPoint(x: 0.5, y: -0.1))
-
     static func at(_ island: Island) -> WorldCamera { island == .home ? .home : .north }
 
-    /// During a voyage: zoomed out a little, tracking the boat. It follows the
-    /// boat fully north–south but only half its sideways swing, to stay calm.
-    static func following(boatAt p: CGPoint) -> WorldCamera {
-        WorldCamera(scale: 0.75, center: CGPoint(x: 0.5 + (p.x - 0.5) * 0.5, y: p.y))
+    /// How far a voyage zooms out.
+    static let voyageScale: CGFloat = 0.6
+    /// Zoomed out over the north island (whole island in view, the boat near its
+    /// south port): where a voyage north ends, and where you wait at the mist.
+    static let northArrival = WorldCamera(scale: voyageScale, center: CGPoint(x: 0.5, y: -0.70))
+    /// Zoomed out over the home island's north shore: where a voyage home ends.
+    static let homeArrival = WorldCamera(scale: voyageScale, center: CGPoint(x: 0.5, y: 0.45))
+
+    /// A camera at `scale` that shows world point `p` at height `screenY`
+    /// (0 = top of the screen, 1 = bottom), horizontally centered.
+    static func pinning(_ p: CGPoint, atScreenY screenY: CGFloat, scale: CGFloat) -> WorldCamera {
+        WorldCamera(scale: scale, center: CGPoint(x: 0.5, y: p.y + (0.5 - screenY) / scale))
+    }
+
+    func interpolated(to other: WorldCamera, _ t: CGFloat) -> WorldCamera {
+        WorldCamera(scale: scale + (other.scale - scale) * t,
+                    center: CGPoint(x: center.x + (other.center.x - center.x) * t,
+                                    y: center.y + (other.center.y - center.y) * t))
     }
 
     /// Offset to apply after a center-anchored scaleEffect of a screen-sized world layer.
@@ -186,20 +196,17 @@ struct BottleGauge: View {
 
 // MARK: - Sailing
 
-/// The boat crossing between islands, with the avatar on deck. `progress` 0 → 1
-/// runs from `start` to `end` (world screen units) along a gentle curve through
-/// the lit route. MainMapView steps `progress` every frame so the camera can follow.
+/// The boat crossing between islands, with the avatar on deck. MainMapView
+/// moves `position` (world screen units) every frame along the voyage legs.
 struct SailingBoatView: View {
-    var progress: Double
-    let start: CGPoint
-    let end: CGPoint
+    let position: CGPoint
+    let facingLeft: Bool
+    /// Seconds into the voyage; drives a slow rocking on the waves.
+    let clock: Double
     let screen: CGSize
     var avatarName: String = LocalStorageService.shared.getSelectedAvatar()
 
     var body: some View {
-        let (p, heading) = Self.point(at: progress, from: start, to: end)
-        // A slow rocking on the waves
-        let bob = 2 * sin(progress * .pi * 10)
         ZStack {
             Image("kobuneLitSprite")
                 .interpolation(.none)
@@ -209,29 +216,68 @@ struct SailingBoatView: View {
                 .scaleEffect(0.55)
                 .offset(y: -22)
         }
-        .scaleEffect(x: heading < 0 ? -1 : 1, y: 1)
-        .offset(y: bob)
+        .scaleEffect(x: facingLeft ? -1 : 1, y: 1)
+        .offset(y: 2 * sin(clock * 3))
         .background(
             Circle()
                 .fill(RadialGradient(colors: [Color(red: 1, green: 0.75, blue: 0.4).opacity(0.45), .clear],
                                      center: .center, startRadius: 0, endRadius: 40))
                 .frame(width: 80, height: 80)
         )
-        .position(x: p.x * screen.width, y: p.y * screen.height)
+        .position(x: position.x * screen.width, y: position.y * screen.height)
         .allowsHitTesting(false)
     }
 
-    /// Cubic curve through the route between the islands, in world screen units.
-    /// Returns the point and its horizontal heading (sign = facing direction).
-    static func point(at t: Double, from start: CGPoint, to end: CGPoint) -> (CGPoint, CGFloat) {
-        let c1 = CGPoint(x: 0.10, y: -0.02), c2 = CGPoint(x: 0.55, y: -0.12)
-        let northbound = end.y < start.y
-        let pts = northbound ? [start, c1, c2, end] : [start, c2, c1, end]
-        let u = CGFloat(t), m = 1 - u
-        let x = m * m * m * pts[0].x + 3 * m * m * u * pts[1].x + 3 * m * u * u * pts[2].x + u * u * u * pts[3].x
-        let y = m * m * m * pts[0].y + 3 * m * m * u * pts[1].y + 3 * m * u * u * pts[2].y + u * u * u * pts[3].y
-        let dx = 3 * m * m * (pts[1].x - pts[0].x) + 6 * m * u * (pts[2].x - pts[1].x) + 3 * u * u * (pts[3].x - pts[2].x)
-        return (CGPoint(x: x, y: y), dx)
+    /// Quadratic curve from `a` to `b` bending toward `control` (world screen units).
+    static func curve(_ a: CGPoint, _ control: CGPoint, _ b: CGPoint, _ t: CGFloat) -> CGPoint {
+        let m = 1 - t
+        return CGPoint(x: m * m * a.x + 2 * m * t * control.x + t * t * b.x,
+                       y: m * m * a.y + 2 * m * t * control.y + t * t * b.y)
+    }
+}
+
+// MARK: - Island fog
+
+/// Opaque darkness over an island you haven't opened up. `portLight` 0 → 1
+/// clears a soft pool of light around the pier (animatable), which stays lit.
+/// Drawn in the island's own coordinates (its map fills the frame).
+struct IslandFogView: View, Animatable {
+    var portLight: CGFloat
+
+    var animatableData: CGFloat {
+        get { portLight }
+        set { portLight = newValue }
+    }
+
+    static let night = Color(red: 0.03, green: 0.05, blue: 0.07)
+
+    var body: some View {
+        Canvas { ctx, size in
+            // The island's land, sand and shallows, with a soft edge into the sea
+            let land = CGRect(x: 0.17 * size.width, y: 0.04 * size.height,
+                              width: 0.71 * size.width, height: 0.72 * size.height)
+            let feather = size.width * 0.06
+            for i in 0..<5 {
+                let grow = feather * CGFloat(i) / 4
+                ctx.fill(Path(roundedRect: land.insetBy(dx: -grow, dy: -grow), cornerRadius: 30 + grow),
+                         with: .color(Self.night.opacity(i == 0 ? 0.96 : 0.25)))
+            }
+
+            guard portLight > 0 else { return }
+            // Pool of light around the pier: an ellipse, solid in the middle, soft at the rim
+            let c = CGPoint(x: WorldLayout.northPortLight.x * size.width, y: WorldLayout.northPortLight.y * size.height)
+            let rx = 0.27 * size.width * portLight
+            let ry = 0.13 * size.height * portLight
+            ctx.blendMode = .destinationOut
+            ctx.translateBy(x: c.x, y: c.y)
+            ctx.scaleBy(x: 1, y: ry / rx)
+            ctx.fill(Path(ellipseIn: CGRect(x: -rx, y: -rx, width: 2 * rx, height: 2 * rx)),
+                     with: .radialGradient(Gradient(stops: [.init(color: .black, location: 0),
+                                                            .init(color: .black, location: 0.6),
+                                                            .init(color: .black.opacity(0), location: 1)]),
+                                           center: .zero, startRadius: 0, endRadius: rx))
+        }
+        .allowsHitTesting(false)
     }
 }
 

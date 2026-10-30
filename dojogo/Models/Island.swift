@@ -31,6 +31,16 @@ enum WorldLayout {
 
     /// Shimenawa hangs over the pier once you've landed (north island coordinates).
     static let northShimenawa = CGPoint(x: 0.533, y: 0.64)
+    /// Center of the pool of light the shimenawa opens around the port (north island coordinates).
+    static let northPortLight = CGPoint(x: 0.53, y: 0.63)
+
+    /// Voyage waypoints, in WORLD units: the boat rounds the home island's
+    /// north-west shore (bending past `homeSailBend`) to `homeSailTop`, just
+    /// north of the home map, before heading out to sea.
+    static let homeSailTop = CGPoint(x: 0.5, y: -0.04)
+    static let homeSailBend = CGPoint(x: 0.15, y: -0.05)
+    /// Straight below the north island's pier, where a voyage home starts out.
+    static let northSailBottom = CGPoint(x: 0.5, y: 0.88 + northIslandOffsetY)
 
     /// World position (screen units, home map at 0…1) of a point on an island.
     static func world(_ p: CGPoint, on island: Island) -> CGPoint {
@@ -57,7 +67,7 @@ extension Stage {
             description: "The shrine by the pier has waited in the dark. Bring it light.",
             swingsRequired: 100,
             cueConfig: CueConfigValues(interSwingSec: 2.0, useRandomInterval: false, randomRangeMin: 2.0, randomRangeMax: 4.0),
-            mapPosition: CGPoint(x: 0.68, y: 0.50)
+            mapPosition: CGPoint(x: 0.38, y: 0.58)      // at the dock: the island's first stage, inside the port light
         ),
         Stage(
             id: 102,

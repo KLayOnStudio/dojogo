@@ -23,8 +23,12 @@ struct MainMapView: View {
     @State private var camera: WorldCamera = .home
     @State private var currentIsland: Island = .home
     @State private var isSailing = false
-    @State private var sailStart: CGPoint = .zero
-    @State private var sailEnd: CGPoint = .zero
+    /// The sailing boat's world position, facing, and voyage clock (stepped every frame).
+    @State private var sailBoat: CGPoint = .zero
+    @State private var sailFacingLeft = false
+    @State private var sailClock: Double = 0
+    /// 0 → 1: the pool of light around the north island's port (lit once landed).
+    @State private var portLight: CGFloat = 0
     @State private var shimenawaHeld = 0
     @State private var boatShimenawaTaken = false
     @State private var awaitingLanding = false        // boat offshore at an island not yet landed on
@@ -33,7 +37,6 @@ struct MainMapView: View {
     @State private var keepsakeFlight: KeepsakeFlight?
     @State private var keepsakeProgress: Double = 0
     @State private var bagPulse = false
-    @State private var sailProgress: Double = 0
     @State private var landedIslands: Set<Int> = []
     @State private var hotaruHeld = 0
     @State private var showItemBag = false
@@ -289,7 +292,7 @@ struct MainMapView: View {
                     .allowsHitTesting(currentIsland == .north && !isSailing)
 
                 if isSailing {
-                    SailingBoatView(progress: sailProgress, start: sailStart, end: sailEnd,
+                    SailingBoatView(position: sailBoat, facingLeft: sailFacingLeft, clock: sailClock,
                                     screen: geometry.size, avatarName: selectedAvatar)
                 }
                 }
@@ -700,7 +703,9 @@ struct MainMapView: View {
         landedIslands = store.getLandedIslands(for: hotaruUserId)
         currentIsland = Island(rawValue: store.getCurrentIsland(for: hotaruUserId)) ?? .home
         awaitingLanding = currentIsland == .north && !landedIslands.contains(Island.north.rawValue)
-        camera = .at(currentIsland)
+        portLight = landedIslands.contains(Island.north.rawValue) ? 1 : 0
+        // Waiting at the mist: stay zoomed out over the dark island
+        camera = awaitingLanding ? .northArrival : .at(currentIsland)
     }
 
     /// Offshore at an island with a shimenawa in the bag: the bag and bubble invite using it.
@@ -730,7 +735,8 @@ struct MainMapView: View {
         }
     }
 
-    /// Tie the shimenawa at the pier: the mist clears and the boat comes in to land.
+    /// Tie the shimenawa at the pier: the port lights up (and stays lit), the mist
+    /// clears, then the boat comes in as the camera moves in until the island fills the screen.
     private func useShimenawa() {
         guard awaitingLanding else { return }
         // Saved before the animation plays, so leaving mid-flight can't lose the landing
@@ -748,7 +754,13 @@ struct MainMapView: View {
             withAnimation(.spring(response: 0.6, dampingFraction: 0.6)) {
                 landedIslands = LocalStorageService.shared.getLandedIslands(for: hotaruUserId)
             }
-            withAnimation(.easeInOut(duration: 1.2)) { awaitingLanding = false }
+            withAnimation(.easeOut(duration: 1.2)) { portLight = 1 }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) {
+                withAnimation(.easeInOut(duration: 1.4)) {
+                    awaitingLanding = false
+                    camera = .north
+                }
+            }
         }
     }
 
@@ -773,8 +785,11 @@ struct MainMapView: View {
         }
     }
 
-    /// Zoom out onto the boat, follow it (avatar on deck) along the lit route,
-    /// zoom into the other island. An island not yet landed on stops at its mist.
+    /// The voyage, in legs. Northbound: the boat rounds the shore to the top center of
+    /// the screen, the camera zooms out, then the boat sails slowly north while the
+    /// screen pans with it, ending near the north island's south port. An island
+    /// not yet landed on stops there, at its mist; one already landed on glides
+    /// in to the pier as the camera zooms in. Homebound runs the same way in reverse.
     private func setSail() {
         guard !isSailing else { return }
         let from = currentIsland
@@ -783,42 +798,55 @@ struct MainMapView: View {
         showFreePracticeBubble = false
         showBoatBubble = false
         komainuFocusStage = nil
-        // Islands not yet landed on are approached only as far as their mist
         let needsLanding = to == .north && !landedIslands.contains(Island.north.rawValue)
-        sailStart = from == .home
-            ? WorldLayout.world(WorldLayout.homeBoat, on: .home)
-            : WorldLayout.world(awaitingLanding ? WorldLayout.northOffshore : WorldLayout.northBoat, on: .north)
-        sailEnd = to == .home
-            ? WorldLayout.world(WorldLayout.homeBoat, on: .home)
-            : WorldLayout.world(needsLanding ? WorldLayout.northOffshore : WorldLayout.northBoat, on: .north)
-        sailProgress = 0
+        let offshore = WorldLayout.world(WorldLayout.northOffshore, on: .north)
+        let northPier = WorldLayout.world(WorldLayout.northBoat, on: .north)
+        let homeBoat = WorldLayout.world(WorldLayout.homeBoat, on: .home)
+        let top = WorldLayout.homeSailTop, bend = WorldLayout.homeSailBend
+        let bottom = WorldLayout.northSailBottom
+        let scale = WorldCamera.voyageScale
+
+        sailBoat = from == .home ? homeBoat : (awaitingLanding ? offshore : northPier)
+        sailClock = 0
         isSailing = true
 
         Task { @MainActor in
-            let start = sailStart, end = sailEnd
-            withAnimation(.easeInOut(duration: 1.0)) {
-                camera = .following(boatAt: start)
-            }
-            try? await Task.sleep(nanoseconds: 1_000_000_000)
-
-            // Sail: step the boat every frame and keep the camera on it
-            let duration = 3.4
-            let began = Date()
-            while true {
-                let t = min(Date().timeIntervalSince(began) / duration, 1)
-                let eased = t < 0.5 ? 2 * t * t : 1 - pow(-2 * t + 2, 2) / 2
-                sailProgress = eased
-                camera = .following(boatAt: SailingBoatView.point(at: eased, from: start, to: end).0)
-                if t >= 1 { break }
-                try? await Task.sleep(nanoseconds: 16_000_000)
+            if from == .home {
+                // 1. Round the shore to the top center of the screen, then zoom out
+                let raised = WorldCamera.pinning(top, atScreenY: 0.12, scale: 1)
+                await sailLeg(1.6, boat: { SailingBoatView.curve(homeBoat, bend, top, $0) },
+                              camera: { t, _ in WorldCamera.home.interpolated(to: raised, t) })
+                await sailLeg(1.0, boat: { _ in top },
+                              camera: { t, _ in .pinning(top, atScreenY: 0.12, scale: 1 + (scale - 1) * t) })
+                // 2. Sail slowly north as the screen pans along, ending near the south port
+                let wide = WorldCamera.pinning(top, atScreenY: 0.12, scale: scale)
+                await sailLeg(4.0, boat: { SailingBoatView.curve(top, CGPoint(x: 0.6, y: -0.2), offshore, $0) },
+                              camera: { t, _ in wide.interpolated(to: .northArrival, t) })
+                // Already landed: glide in to the pier as the island fills the screen
+                if !needsLanding {
+                    await sailLeg(1.4, boat: { SailingBoatView.curve(offshore, CGPoint(x: 0.66, y: offshore.y), northPier, $0) },
+                                  camera: { t, _ in WorldCamera.northArrival.interpolated(to: .north, t) })
+                }
+            } else {
+                // Mirror image: pull out below the pier, zoom out, sail south, round into home
+                let start = sailBoat, startCam = camera
+                let lowered = WorldCamera.pinning(bottom, atScreenY: 0.85, scale: startCam.scale)
+                await sailLeg(1.6, boat: { SailingBoatView.curve(start, CGPoint(x: start.x, y: bottom.y), bottom, $0) },
+                              camera: { t, _ in startCam.interpolated(to: lowered, t) })
+                await sailLeg(1.0, boat: { _ in bottom },
+                              camera: { t, _ in .pinning(bottom, atScreenY: 0.85,
+                                                         scale: startCam.scale + (scale - startCam.scale) * t) })
+                let wide = WorldCamera.pinning(bottom, atScreenY: 0.85, scale: scale)
+                await sailLeg(4.0, boat: { SailingBoatView.curve(bottom, CGPoint(x: 0.4, y: -0.2), top, $0) },
+                              camera: { t, _ in wide.interpolated(to: .homeArrival, t) })
+                await sailLeg(1.6, boat: { SailingBoatView.curve(top, bend, homeBoat, $0) },
+                              camera: { t, _ in WorldCamera.homeArrival.interpolated(to: .home, t) })
             }
 
             currentIsland = to
             awaitingLanding = needsLanding
             if to == .home { avatarPosition = WorldLayout.homeDock }
             LocalStorageService.shared.setCurrentIsland(to.rawValue, for: hotaruUserId)
-            withAnimation(.easeInOut(duration: 1.1)) { camera = .at(to) }
-            try? await Task.sleep(nanoseconds: 1_100_000_000)
             isSailing = false
 
             if needsLanding {
@@ -831,6 +859,30 @@ struct MainMapView: View {
                     }
                 }
             }
+        }
+    }
+
+    /// One leg of a voyage: steps the boat and the camera together every frame
+    /// for `duration` seconds, with ease-in-out. `boat` maps 0…1 to a world point;
+    /// `camera` gets 0…1 and the boat's current point.
+    @MainActor
+    private func sailLeg(_ duration: Double,
+                         boat: (CGFloat) -> CGPoint,
+                         camera cameraAt: (CGFloat, CGPoint) -> WorldCamera) async {
+        let began = Date()
+        let clockAtStart = sailClock
+        while true {
+            let elapsed = Date().timeIntervalSince(began)
+            let t = CGFloat(min(elapsed / duration, 1))
+            let eased = t < 0.5 ? 2 * t * t : 1 - pow(-2 * t + 2, 2) / 2
+            let p = boat(eased)
+            let dx = p.x - sailBoat.x
+            if abs(dx) > 0.0005 { sailFacingLeft = dx < 0 }
+            sailBoat = p
+            sailClock = clockAtStart + elapsed
+            camera = cameraAt(eased, p)
+            if t >= 1 { break }
+            try? await Task.sleep(nanoseconds: 16_000_000)
         }
     }
 
@@ -847,6 +899,10 @@ struct MainMapView: View {
                 StageNodeView(stage: stage, swings: 0, isUnlocked: false, onTap: {})
                     .position(x: stage.mapPosition.x * size.width, y: stage.mapPosition.y * size.height)
             }
+
+            // The island stays dark until a shimenawa is tied; then the port is lit for good
+            IslandFogView(portLight: portLight)
+                .frame(width: size.width, height: size.height)
 
             // Shimenawa tied over the pier: this island is open to you
             if landedIslands.contains(Island.north.rawValue) {
@@ -882,6 +938,16 @@ struct MainMapView: View {
                 VoyageBoatView(ready: showBoatBubble || awaitingLanding, bottleFill: 0, fullBottles: 0,
                                flipped: true, showsBottle: false,
                                onTap: { withAnimation(.easeInOut(duration: 0.15)) { showBoatBubble.toggle() } })
+                    .overlay {
+                        // Still aboard while waiting offshore
+                        if awaitingLanding {
+                            AvatarView(avatarName: selectedAvatar)
+                                .scaleEffect(x: -0.55, y: 0.55)
+                                .offset(y: -22)
+                                .allowsHitTesting(false)
+                                .transition(.opacity)
+                        }
+                    }
                     .position(boatAt)
 
                 // Offshore: use the shimenawa to land (or see it's missing). Docked: sail home.
@@ -897,6 +963,8 @@ struct MainMapView: View {
                                 onLand: useShimenawa
                             )
                             .fixedSize()
+                            // Normal size even while the camera is zoomed out
+                            .scaleEffect(1 / camera.scale, anchor: .bottom)
                         }
                         .position(anchor)
                         .transition(.opacity.combined(with: .scale(scale: 0.8)))
