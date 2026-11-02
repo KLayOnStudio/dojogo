@@ -162,6 +162,12 @@ struct ActionView: View {
         }
         .onChange(of: gameViewModel.isSessionActive) { isActive in
             if !isActive && gameViewModel.currentSession != nil {
+                // Hotaru formed count toward the stage's goals, whether or not they're caught
+                if let stageId = gameViewModel.currentStageId,
+                   let formed = gameViewModel.cueManager?.hotaruTrigger, formed > 0 {
+                    LocalStorageService.shared.addStageHotaru(formed, stageId: stageId,
+                                                              for: authViewModel.currentUser?.id ?? "guest")
+                }
                 if (gameViewModel.cueManager?.hotaruTrigger ?? 0) > 0 {
                     showCollection = true
                 } else {

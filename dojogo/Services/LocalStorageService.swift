@@ -16,6 +16,7 @@ class LocalStorageService: ObservableObject {
     private let boatShimenawaTakenKeyPrefix = "boat_shimenawa_taken_"
     private let currentIslandKeyPrefix = "current_island_"
     private let litCandlesKeyPrefix = "lit_candles_"
+    private let stageHotaruKeyPrefix = "stage_hotaru_"
     private let selectedAvatarKey = "selected_avatar"
     private let sessionIntroSeenKey = "session_intro_seen"
     private let lastSensorModeKey = "last_sensor_mode"
@@ -192,7 +193,7 @@ class LocalStorageService: ObservableObject {
             where key.hasPrefix(stageSwingsKeyPrefix) || key.hasPrefix(hotaruCountKeyPrefix)
                 || key.hasPrefix(landedIslandsKeyPrefix) || key.hasPrefix(currentIslandKeyPrefix)
                 || key.hasPrefix(shimenawaHeldKeyPrefix) || key.hasPrefix(boatShimenawaTakenKeyPrefix)
-                || key.hasPrefix(litCandlesKeyPrefix) {
+                || key.hasPrefix(litCandlesKeyPrefix) || key.hasPrefix(stageHotaruKeyPrefix) {
             userDefaults.removeObject(forKey: key)
         }
     }
@@ -256,10 +257,10 @@ class LocalStorageService: ObservableObject {
 
     #if DEBUG
     /// Testing only: undo the voyage — not landed anywhere, no shimenawa held,
-    /// the boat's shimenawa back on deck, no candles lit, and back on the home island.
+    /// the boat's shimenawa back on deck, no candles lit or stage hotaru, and back on the home island.
     func resetWorldForTesting(for userId: String) {
         for prefix in [landedIslandsKeyPrefix, shimenawaHeldKeyPrefix, boatShimenawaTakenKeyPrefix,
-                       currentIslandKeyPrefix, litCandlesKeyPrefix] {
+                       currentIslandKeyPrefix, litCandlesKeyPrefix, stageHotaruKeyPrefix] {
             userDefaults.removeObject(forKey: prefix + userId)
         }
     }
@@ -284,6 +285,22 @@ class LocalStorageService: ObservableObject {
         userDefaults.set(held - HotaruEconomy.perBottle, forKey: hotaruCountKeyPrefix + userId)
         userDefaults.set(data, forKey: litCandlesKeyPrefix + userId)
         return true
+    }
+
+    // MARK: - Stage hotaru (formed at each stage, for north island goals)
+
+    func getStageHotaru(for userId: String) -> [Int: Int] {
+        guard let data = userDefaults.data(forKey: stageHotaruKeyPrefix + userId) else { return [:] }
+        return (try? JSONDecoder().decode([Int: Int].self, from: data)) ?? [:]
+    }
+
+    /// Adds the hotaru a session formed (caught or not) to its stage's total.
+    func addStageHotaru(_ count: Int, stageId: Int, for userId: String) {
+        var current = getStageHotaru(for: userId)
+        current[stageId] = (current[stageId] ?? 0) + count
+        if let data = try? JSONEncoder().encode(current) {
+            userDefaults.set(data, forKey: stageHotaruKeyPrefix + userId)
+        }
     }
 
     /// The island the map opens on (where the user last was).

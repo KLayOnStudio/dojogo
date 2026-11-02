@@ -63,6 +63,14 @@ struct Stage: Identifiable, Hashable {
     /// Candles to light (1 bottle each) before this stage opens. The home island's
     /// stages use 0 and keep their swing-based gates (see isUnlocked).
     var candlesRequired: Int = 0
+    /// North island: what clears the stage, all of them met. Empty on the home
+    /// island, where swingsRequired clears a stage.
+    var goals: [Goal] = []
+
+    enum Goal: Hashable {
+        case hotaru(Int)    // hotaru formed at this stage, across sessions
+        case swings(Int)    // swings at this stage, across sessions
+    }
 
     struct CueConfigValues: Hashable {
         let interSwingSec: Double

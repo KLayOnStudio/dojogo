@@ -6,6 +6,8 @@ struct StageNodeView: View {
     let isUnlocked: Bool
     var litCandles: Int = 0           // north island: candles lit on a dark shrine
     var canLight: Bool = false        // north island: the next shrine in order, ready for candles
+    var goalProgress: Double? = nil   // north island: 0…1 across the stage's goals (replaces swings)
+    var progressText: String? = nil   // north island: e.g. "2/5" hotaru
     let onTap: () -> Void
     var championsEntry: StageChampionsEntry? = nil
     var onTapKomainu: (() -> Void)? = nil
@@ -19,9 +21,9 @@ struct StageNodeView: View {
     private var showKomainu: Bool { championsEntry?.komainu != nil }
 
     private var rawProgress: Double {
-        min(Double(swings) / Double(stage.swingsRequired), 1.0)
+        goalProgress ?? min(Double(swings) / Double(stage.swingsRequired), 1.0)
     }
-    private var isCompleted: Bool { stage.isCompleted(swings: swings) }
+    private var isCompleted: Bool { goalProgress.map { $0 >= 1 } ?? stage.isCompleted(swings: swings) }
     private var isCurrent: Bool { isUnlocked && !isCompleted }
     /// A north island shrine still waiting for its candles.
     private var isDarkShrine: Bool { !isUnlocked && stage.candlesRequired > 0 }
@@ -105,7 +107,7 @@ struct StageNodeView: View {
                 .opacity(canLight ? 1 : 0.5)
                 .shadow(color: .black, radius: 2, x: 0, y: 1)
             } else if isUnlocked {
-                Text("\(min(swings, stage.swingsRequired))/\(stage.swingsRequired)")
+                Text(progressText ?? "\(min(swings, stage.swingsRequired))/\(stage.swingsRequired)")
                     .font(.pixelify(size: 11, weight: .bold))
                     .foregroundColor(isCompleted ? .yellow : .white)
                     .shadow(color: .black, radius: 2, x: 0, y: 1)

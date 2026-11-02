@@ -75,7 +75,33 @@ extension Stage {
         return Stage.northIslandStages[i - 1].isLit(litCandles: litCandles)
     }
 
-    /// Stages on the north island. They open by lighting candles (1 candle = 1 bottle).
+    /// How far along one goal is, from this stage's totals.
+    func progress(of goal: Goal, swings: Int, hotaru: Int) -> (have: Int, need: Int) {
+        switch goal {
+        case .hotaru(let need): return (min(hotaru, need), need)
+        case .swings(let need): return (min(swings, need), need)
+        }
+    }
+
+    /// 0…1 across all goals (each counts equally).
+    func goalProgress(swings: Int, hotaru: Int) -> Double {
+        guard !goals.isEmpty else { return 0 }
+        let parts = goals.map { goal -> Double in
+            let p = progress(of: goal, swings: swings, hotaru: hotaru)
+            return Double(p.have) / Double(p.need)
+        }
+        return parts.reduce(0, +) / Double(parts.count)
+    }
+
+    func goalsMet(swings: Int, hotaru: Int) -> Bool {
+        goals.allSatisfy { goal in
+            let p = progress(of: goal, swings: swings, hotaru: hotaru)
+            return p.have >= p.need
+        }
+    }
+
+    /// Stages on the north island. They open by lighting candles (1 candle = 1 bottle)
+    /// and clear by goals, mostly hotaru (consistent swings) rather than raw swing counts.
     static let northIslandStages: [Stage] = [
         Stage(
             id: 101,
@@ -85,7 +111,8 @@ extension Stage {
             swingsRequired: 100,
             cueConfig: CueConfigValues(interSwingSec: 2.0, useRandomInterval: false, randomRangeMin: 2.0, randomRangeMax: 4.0),
             mapPosition: CGPoint(x: 0.38, y: 0.58),     // at the dock: the island's first stage, inside the port light
-            candlesRequired: 1
+            candlesRequired: 1,
+            goals: [.hotaru(5)]                         // 15 clean swings at best
         ),
         Stage(
             id: 102,
@@ -95,7 +122,8 @@ extension Stage {
             swingsRequired: 200,
             cueConfig: CueConfigValues(interSwingSec: 1.5, useRandomInterval: true, randomRangeMin: 1.2, randomRangeMax: 2.0),
             mapPosition: CGPoint(x: 0.30, y: 0.36),
-            candlesRequired: 3
+            candlesRequired: 3,
+            goals: [.hotaru(8), .swings(200)]           // placeholder until the gate is built
         ),
         Stage(
             id: 103,
@@ -105,7 +133,8 @@ extension Stage {
             swingsRequired: 300,
             cueConfig: CueConfigValues(interSwingSec: 1.0, useRandomInterval: true, randomRangeMin: 0.8, randomRangeMax: 1.5),
             mapPosition: CGPoint(x: 0.51, y: 0.18),
-            candlesRequired: 3
+            candlesRequired: 3,
+            goals: [.hotaru(10), .swings(300)]          // placeholder until the gate is built
         ),
     ]
 }
