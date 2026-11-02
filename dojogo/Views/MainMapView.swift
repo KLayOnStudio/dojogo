@@ -32,6 +32,10 @@ struct MainMapView: View {
     /// From tying the shimenawa until the boat has docked (hides the offshore bubble).
     @State private var isLanding = false
     @State private var shimenawaHeld = 0
+    /// North island shrines: candles lit per stage id, the shrine zoomed in on, and the open stage tapped.
+    @State private var litCandles: [Int: Int] = [:]
+    @State private var shrineFocusStage: Stage?
+    @State private var selectedNorthStage: Stage?
     @State private var boatShimenawaTaken = false
     @State private var awaitingLanding = false        // boat offshore at an island not yet landed on
     @State private var ropeProgress: Double = 0       // shimenawa flying to the pier
@@ -94,7 +98,10 @@ struct MainMapView: View {
                     .ignoresSafeArea()
                     .offset(y: WorldLayout.northIslandOffsetY * geometry.size.height)
                     .onTapGesture {
-                        withAnimation(.easeInOut(duration: 0.15)) { showBoatBubble = false }
+                        withAnimation(.easeInOut(duration: 0.15)) {
+                            showBoatBubble = false
+                            selectedNorthStage = nil
+                        }
                     }
 
                 // Uncharted waters stay dark, the north island included until its port is lit.
@@ -311,6 +318,25 @@ struct MainMapView: View {
                     KomainuFocusView(
                         entry: stageChampions[komainuStage.id],
                         onDismiss: { komainuFocusStage = nil }
+                    )
+                    .zIndex(20)
+                }
+
+                // Shrine focus overlay — a dark north island stage's candles, lit with bottles
+                if let shrine = shrineFocusStage {
+                    ShrineFocusView(
+                        stage: shrine,
+                        canLight: shrine.canLightCandles(litCandles: litCandles),
+                        initialLit: litCandles[shrine.id] ?? 0,
+                        hotaruHeld: hotaruHeld,
+                        lightCandle: { lightCandle(on: shrine) },
+                        onHajime: {
+                            withAnimation(.easeInOut(duration: 0.2)) { shrineFocusStage = nil }
+                            startStageSession(shrine)
+                        },
+                        onDismiss: {
+                            withAnimation(.easeInOut(duration: 0.2)) { shrineFocusStage = nil }
+                        }
                     )
                     .zIndex(20)
                 }
@@ -716,6 +742,7 @@ struct MainMapView: View {
             store.markLanded(Island.north.rawValue, for: hotaruUserId)
         }
         landedIslands = store.getLandedIslands(for: hotaruUserId)
+        litCandles = store.getLitCandles(for: hotaruUserId)
         currentIsland = Island(rawValue: store.getCurrentIsland(for: hotaruUserId)) ?? .home
         awaitingLanding = currentIsland == .north && !landedIslands.contains(Island.north.rawValue)
         portLight = landedIslands.contains(Island.north.rawValue) ? 1 : 0
@@ -744,6 +771,7 @@ struct MainMapView: View {
     ///   -autoSail    set sail 2 s after the map appears
     ///   -autoLand    tie the shimenawa as soon as the boat stops at the mist
     ///   -autoReturn  (with -autoLand) sail home again 4 s after landing
+    ///   -autoShrine  (with -autoLand) open SHORE's candles 4 s after landing, then its bubble
     private func runWorldDebugLaunchOptions() {
         let args = ProcessInfo.processInfo.arguments
         let store = LocalStorageService.shared
@@ -762,6 +790,14 @@ struct MainMapView: View {
                 while !(awaitingLanding && !isSailing) { try? await Task.sleep(nanoseconds: 200_000_000) }
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
                 useShimenawa()
+                if args.contains("-autoShrine") {
+                    try? await Task.sleep(nanoseconds: 4_000_000_000)
+                    shrineFocusStage = Stage.northIslandStages.first
+                    // Then back on the map: the lit gate's bubble
+                    try? await Task.sleep(nanoseconds: 6_000_000_000)
+                    shrineFocusStage = nil
+                    selectedNorthStage = Stage.northIslandStages.first
+                }
                 if args.contains("-autoReturn") {
                     try? await Task.sleep(nanoseconds: 4_000_000_000)
                     setSail()
@@ -796,6 +832,15 @@ struct MainMapView: View {
                 withAnimation(.spring(response: 0.3, dampingFraction: 0.6)) { bagPulse = false }
             }
         }
+    }
+
+    /// Spend one bottle on the next candle of a north island shrine; called as each bottle lands.
+    private func lightCandle(on stage: Stage) -> Bool {
+        let store = LocalStorageService.shared
+        guard store.lightCandle(stageId: stage.id, required: stage.candlesRequired, for: hotaruUserId) else { return false }
+        litCandles = store.getLitCandles(for: hotaruUserId)
+        hotaruHeld = store.getHotaruCount(for: hotaruUserId)
+        return true
     }
 
     /// Tie the shimenawa at the pier: the port lights up (and stays lit), the mist
@@ -860,6 +905,7 @@ struct MainMapView: View {
         let from = currentIsland
         let to: Island = from == .home ? .north : .home
         selectedStage = nil
+        selectedNorthStage = nil
         showFreePracticeBubble = false
         showBoatBubble = false
         komainuFocusStage = nil
@@ -960,12 +1006,50 @@ struct MainMapView: View {
 
         ZStack {
             // Gates are drawn above the fog, so only show the ones in light: SHORE once the
-            // port is lit; the others stay hidden until their areas are lit (coming next)
+            // port is lit; the others stay hidden until their areas are lit (coming next).
+            // A dark gate zooms in to its candles; a lit one offers HAJIME.
             ForEach(Stage.northIslandStages) { stage in
                 let inLight = stage.id == WorldLayout.northDockStageId
-                StageNodeView(stage: stage, swings: 0, isUnlocked: false, onTap: {})
+                let lit = stage.isLit(litCandles: litCandles)
+                StageNodeView(stage: stage, swings: stageSwings[stage.id] ?? 0, isUnlocked: lit,
+                              litCandles: litCandles[stage.id] ?? 0,
+                              canLight: stage.canLightCandles(litCandles: litCandles),
+                              onTap: {
+                                  showBoatBubble = false
+                                  withAnimation(.easeInOut(duration: 0.15)) {
+                                      if lit {
+                                          selectedNorthStage = selectedNorthStage == stage ? nil : stage
+                                      } else {
+                                          selectedNorthStage = nil
+                                          shrineFocusStage = stage
+                                      }
+                                  }
+                              })
                     .position(x: stage.mapPosition.x * size.width, y: stage.mapPosition.y * size.height)
                     .opacity(inLight ? Double(portLight) : 0)
+                    .allowsHitTesting(inLight && portLight > 0)
+            }
+
+            // Speech bubble for a lit gate (bottom-aligned above it)
+            if let stage = selectedNorthStage {
+                Color.clear
+                    .frame(width: 0, height: 0)
+                    .overlay(alignment: .bottom) {
+                        StageBubbleView(
+                            stage: stage,
+                            swings: stageSwings[stage.id] ?? 0,
+                            isUnlocked: true,
+                            onHajime: {
+                                selectedNorthStage = nil
+                                startStageSession(stage)
+                            }
+                        )
+                        .fixedSize()
+                    }
+                    .position(x: min(max(stage.mapPosition.x * size.width, 100), size.width - 100),
+                              y: stage.mapPosition.y * size.height - 50)
+                    .transition(.opacity.combined(with: .scale(scale: 0.8)))
+                    .zIndex(10)
             }
 
             // Shimenawa tied over the pier: this island is open to you

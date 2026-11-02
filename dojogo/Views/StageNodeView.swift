@@ -4,6 +4,8 @@ struct StageNodeView: View {
     let stage: Stage
     let swings: Int
     let isUnlocked: Bool
+    var litCandles: Int = 0           // north island: candles lit on a dark shrine
+    var canLight: Bool = false        // north island: the next shrine in order, ready for candles
     let onTap: () -> Void
     var championsEntry: StageChampionsEntry? = nil
     var onTapKomainu: (() -> Void)? = nil
@@ -21,6 +23,8 @@ struct StageNodeView: View {
     }
     private var isCompleted: Bool { stage.isCompleted(swings: swings) }
     private var isCurrent: Bool { isUnlocked && !isCompleted }
+    /// A north island shrine still waiting for its candles.
+    private var isDarkShrine: Bool { !isUnlocked && stage.candlesRequired > 0 }
 
     var body: some View {
         VStack(spacing: 6) {
@@ -31,8 +35,9 @@ struct StageNodeView: View {
                     .resizable()
                     .scaledToFit()
                     .frame(width: size, height: size)
-                    .saturation(isUnlocked ? 0.3 : 0.2)
-                    .opacity(isUnlocked ? 0.45 : 0.35)
+                    .saturation(isUnlocked ? 0.3 : (isDarkShrine ? 0 : 0.2))
+                    .brightness(isDarkShrine ? -0.45 : 0)   // a dark, dim place
+                    .opacity(isUnlocked ? 0.45 : (isDarkShrine ? (canLight ? 0.6 : 0.4) : 0.35))
 
                 // Overlay: full-color gate filled from bottom by progress
                 if isUnlocked && rawProgress > 0 {
@@ -83,8 +88,23 @@ struct StageNodeView: View {
                 }
             }
 
-            // Progress count
-            if isUnlocked {
+            // Progress count (open), or candles waiting to be lit (dark shrine)
+            if isDarkShrine {
+                HStack(spacing: 4) {
+                    ForEach(0..<stage.candlesRequired, id: \.self) { i in
+                        VStack(spacing: 0) {
+                            Rectangle()
+                                .fill(i < litCandles ? Color(red: 1.0, green: 0.6, blue: 0.2) : Color.clear)
+                                .frame(width: 3, height: 4)
+                            Rectangle()
+                                .fill(i < litCandles ? Color(red: 1.0, green: 0.93, blue: 0.8) : Color.white.opacity(0.3))
+                                .frame(width: 4, height: 8)
+                        }
+                    }
+                }
+                .opacity(canLight ? 1 : 0.5)
+                .shadow(color: .black, radius: 2, x: 0, y: 1)
+            } else if isUnlocked {
                 Text("\(min(swings, stage.swingsRequired))/\(stage.swingsRequired)")
                     .font(.pixelify(size: 11, weight: .bold))
                     .foregroundColor(isCompleted ? .yellow : .white)

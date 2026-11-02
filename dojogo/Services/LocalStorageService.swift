@@ -15,6 +15,7 @@ class LocalStorageService: ObservableObject {
     private let shimenawaHeldKeyPrefix = "shimenawa_held_"
     private let boatShimenawaTakenKeyPrefix = "boat_shimenawa_taken_"
     private let currentIslandKeyPrefix = "current_island_"
+    private let litCandlesKeyPrefix = "lit_candles_"
     private let selectedAvatarKey = "selected_avatar"
     private let sessionIntroSeenKey = "session_intro_seen"
     private let lastSensorModeKey = "last_sensor_mode"
@@ -190,7 +191,8 @@ class LocalStorageService: ObservableObject {
         for key in userDefaults.dictionaryRepresentation().keys
             where key.hasPrefix(stageSwingsKeyPrefix) || key.hasPrefix(hotaruCountKeyPrefix)
                 || key.hasPrefix(landedIslandsKeyPrefix) || key.hasPrefix(currentIslandKeyPrefix)
-                || key.hasPrefix(shimenawaHeldKeyPrefix) || key.hasPrefix(boatShimenawaTakenKeyPrefix) {
+                || key.hasPrefix(shimenawaHeldKeyPrefix) || key.hasPrefix(boatShimenawaTakenKeyPrefix)
+                || key.hasPrefix(litCandlesKeyPrefix) {
             userDefaults.removeObject(forKey: key)
         }
     }
@@ -254,13 +256,35 @@ class LocalStorageService: ObservableObject {
 
     #if DEBUG
     /// Testing only: undo the voyage — not landed anywhere, no shimenawa held,
-    /// the boat's shimenawa back on deck, and back on the home island.
+    /// the boat's shimenawa back on deck, no candles lit, and back on the home island.
     func resetWorldForTesting(for userId: String) {
-        for prefix in [landedIslandsKeyPrefix, shimenawaHeldKeyPrefix, boatShimenawaTakenKeyPrefix, currentIslandKeyPrefix] {
+        for prefix in [landedIslandsKeyPrefix, shimenawaHeldKeyPrefix, boatShimenawaTakenKeyPrefix,
+                       currentIslandKeyPrefix, litCandlesKeyPrefix] {
             userDefaults.removeObject(forKey: prefix + userId)
         }
     }
     #endif
+
+    // MARK: - Shrine candles (lit with bottles of hotaru to open a north island stage)
+
+    func getLitCandles(for userId: String) -> [Int: Int] {
+        guard let data = userDefaults.data(forKey: litCandlesKeyPrefix + userId) else { return [:] }
+        return (try? JSONDecoder().decode([Int: Int].self, from: data)) ?? [:]
+    }
+
+    /// Spends one bottle of hotaru to light one more candle on `stageId`.
+    /// Returns false (and changes nothing) without a full bottle or once the shrine is fully lit.
+    @discardableResult
+    func lightCandle(stageId: Int, required: Int, for userId: String) -> Bool {
+        let held = getHotaruCount(for: userId)
+        var lit = getLitCandles(for: userId)
+        guard held >= HotaruEconomy.perBottle, (lit[stageId] ?? 0) < required else { return false }
+        lit[stageId] = (lit[stageId] ?? 0) + 1
+        guard let data = try? JSONEncoder().encode(lit) else { return false }
+        userDefaults.set(held - HotaruEconomy.perBottle, forKey: hotaruCountKeyPrefix + userId)
+        userDefaults.set(data, forKey: litCandlesKeyPrefix + userId)
+        return true
+    }
 
     /// The island the map opens on (where the user last was).
     func getCurrentIsland(for userId: String) -> Int {

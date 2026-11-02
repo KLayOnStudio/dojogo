@@ -63,6 +63,18 @@ enum HotaruEconomy {
 }
 
 extension Stage {
+    /// A north island stage is open once all its candles are lit.
+    func isLit(litCandles: [Int: Int]) -> Bool {
+        (litCandles[id] ?? 0) >= candlesRequired
+    }
+
+    /// Candles are lit in order: this shrine is still dark and the one before it is lit.
+    func canLightCandles(litCandles: [Int: Int]) -> Bool {
+        guard !isLit(litCandles: litCandles) else { return false }
+        guard let i = Stage.northIslandStages.firstIndex(of: self), i > 0 else { return true }
+        return Stage.northIslandStages[i - 1].isLit(litCandles: litCandles)
+    }
+
     /// Stages on the north island. They open by lighting candles (1 candle = 1 bottle).
     static let northIslandStages: [Stage] = [
         Stage(
@@ -72,7 +84,8 @@ extension Stage {
             description: "The shrine by the pier has waited in the dark. Bring it light.",
             swingsRequired: 100,
             cueConfig: CueConfigValues(interSwingSec: 2.0, useRandomInterval: false, randomRangeMin: 2.0, randomRangeMax: 4.0),
-            mapPosition: CGPoint(x: 0.38, y: 0.58)      // at the dock: the island's first stage, inside the port light
+            mapPosition: CGPoint(x: 0.38, y: 0.58),     // at the dock: the island's first stage, inside the port light
+            candlesRequired: 1
         ),
         Stage(
             id: 102,
@@ -81,7 +94,8 @@ extension Stage {
             description: "Shifting rhythm under the pines. Stay ready.",
             swingsRequired: 200,
             cueConfig: CueConfigValues(interSwingSec: 1.5, useRandomInterval: true, randomRangeMin: 1.2, randomRangeMax: 2.0),
-            mapPosition: CGPoint(x: 0.30, y: 0.36)
+            mapPosition: CGPoint(x: 0.30, y: 0.36),
+            candlesRequired: 3
         ),
         Stage(
             id: 103,
@@ -90,7 +104,8 @@ extension Stage {
             description: "Quick cues on the old stones. Strike clean.",
             swingsRequired: 300,
             cueConfig: CueConfigValues(interSwingSec: 1.0, useRandomInterval: true, randomRangeMin: 0.8, randomRangeMax: 1.5),
-            mapPosition: CGPoint(x: 0.51, y: 0.18)
+            mapPosition: CGPoint(x: 0.51, y: 0.18),
+            candlesRequired: 3
         ),
     ]
 }

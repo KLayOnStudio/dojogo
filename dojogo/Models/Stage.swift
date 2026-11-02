@@ -60,6 +60,9 @@ struct Stage: Identifiable, Hashable {
     let cueConfig: CueConfigValues
     /// Normalized position on the map (0-1 range, multiplied by geometry size)
     let mapPosition: CGPoint
+    /// Candles to light (1 bottle each) before this stage opens. The home island's
+    /// stages use 0 and keep their swing-based gates (see isUnlocked).
+    var candlesRequired: Int = 0
 
     struct CueConfigValues: Hashable {
         let interSwingSec: Double
