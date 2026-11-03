@@ -36,6 +36,8 @@ struct MainMapView: View {
     @State private var litCandles: [Int: Int] = [:]
     @State private var stageHotaru: [Int: Int] = [:]
     @State private var shrineFocusStage: Stage?
+    /// Bumped when the player confirms a bottle in NIMOTSU: the stage close up lights its candle.
+    @State private var shrineLightRequest = 0
     @State private var boatShimenawaTaken = false
     @State private var awaitingLanding = false        // boat offshore at an island not yet landed on
     @State private var ropeProgress: Double = 0       // shimenawa flying to the pier
@@ -328,6 +330,10 @@ struct MainMapView: View {
                         hotaruHeld: hotaruHeld,
                         swingsHere: stageSwings[shrine.id] ?? 0,
                         hotaruHere: stageHotaru[shrine.id] ?? 0,
+                        bagPoint: CGPoint(x: geometry.size.width / (authViewModel.isGuest ? 2 : 6) / 2,
+                                          y: geometry.size.height - 40),
+                        lightRequest: shrineLightRequest,
+                        onNudgeBag: nudgeBag,
                         lightCandle: { lightCandle(on: shrine) },
                         onHajime: {
                             withAnimation(.easeInOut(duration: 0.2)) { shrineFocusStage = nil }
@@ -401,11 +407,13 @@ struct MainMapView: View {
                     .padding(.top, max(geometry.safeAreaInsets.top + 8, 20))
                     .padding(.bottom, 8)
                     .background(Color.black.opacity(0.3))
+                    .opacity(shrineFocusStage == nil ? 1 : 0)
+                    .allowsHitTesting(shrineFocusStage == nil)
 
                     Spacer()
 
                     // Last session report button (lower-left)
-                    if !authViewModel.isGuest, lastSessionReport != nil {
+                    if !authViewModel.isGuest, lastSessionReport != nil, shrineFocusStage == nil {
                         HStack {
                             Button(action: {
                                 showLastSessionReport = true
@@ -440,7 +448,7 @@ struct MainMapView: View {
                                     .resizable()
                                     .frame(width: 36, height: 36)
                                     .background {
-                                        if landingPromptActive {
+                                        if landingPromptActive || candlePromptActive {
                                             Circle()
                                                 .fill(RadialGradient(colors: [Color(red: 0.85, green: 1.0, blue: 0.25).opacity(0.55), .clear],
                                                                      center: .center, startRadius: 0, endRadius: 30))
@@ -579,6 +587,8 @@ struct MainMapView: View {
                         alignment: .top
                     )
                 }
+                // Above a stage close up, so NIMOTSU stays at hand (the top bar hides)
+                .zIndex(21)
             }
         }
         .overlay {
@@ -653,6 +663,10 @@ struct MainMapView: View {
                 onUseShimenawa: landingPromptActive ? {
                     showItemBag = false
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { useShimenawa() }
+                } : nil,
+                onUseBottle: candlePromptActive ? {
+                    showItemBag = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { shrineLightRequest += 1 }
                 } : nil
             )
         }
@@ -773,6 +787,7 @@ struct MainMapView: View {
     ///   -autoLand    tie the shimenawa as soon as the boat stops at the mist
     ///   -autoReturn  (with -autoLand) sail home again 4 s after landing
     ///   -autoShrine  (with -autoLand) enter SHORE 4 s after landing
+    ///   -autoBag     (with -autoShrine) then open NIMOTSU (add -autoAskBottle for the bottle question)
     private func runWorldDebugLaunchOptions() {
         let args = ProcessInfo.processInfo.arguments
         let store = LocalStorageService.shared
@@ -794,6 +809,10 @@ struct MainMapView: View {
                 if args.contains("-autoShrine") {
                     try? await Task.sleep(nanoseconds: 4_000_000_000)
                     shrineFocusStage = Stage.northIslandStages.first
+                    if args.contains("-autoBag") {
+                        try? await Task.sleep(nanoseconds: 2_000_000_000)
+                        showItemBag = true
+                    }
                 }
                 if args.contains("-autoReturn") {
                     try? await Task.sleep(nanoseconds: 4_000_000_000)
@@ -828,6 +847,21 @@ struct MainMapView: View {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
                 withAnimation(.spring(response: 0.3, dampingFraction: 0.6)) { bagPulse = false }
             }
+        }
+    }
+
+    /// In a dark stage with a full bottle to spend: NIMOTSU glows, and its bottles can light the candle.
+    private var candlePromptActive: Bool {
+        guard let stage = shrineFocusStage else { return false }
+        return stage.canLightCandles(litCandles: litCandles) && hotaruHeld >= HotaruEconomy.perBottle
+    }
+
+    /// Points the player to NIMOTSU (where the bottles are).
+    private func nudgeBag() {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        withAnimation(.spring(response: 0.25, dampingFraction: 0.5)) { bagPulse = true }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+            withAnimation(.spring(response: 0.3, dampingFraction: 0.6)) { bagPulse = false }
         }
     }
 

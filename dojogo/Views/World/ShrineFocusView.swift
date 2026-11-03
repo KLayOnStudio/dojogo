@@ -2,9 +2,11 @@
 // DojoGo - A north island stage, close up: entering a gate on the map opens this
 //
 // Dark (locked): the torii in shadow with its unlit candles before it, and the
-// price below as icons only (bottle → candle). Holding a full bottle, the next
-// candle's wick pulses; tapping it sends the bottle flying in to light it.
-// Without one, the candle shakes and one short line says how to fill a bottle.
+// price below as icons only (full bottle → candle). Bottles are used from
+// NIMOTSU, which stays at hand below: holding a full bottle, the bag glows and
+// tapping the candle points to it; confirming a bottle there (✓) sends it flying
+// from the bag to light the candle. Without one, the candle shakes and one
+// short line says how to fill a bottle.
 // Lit: the gate glows and a rolled scroll waits at its base, glowing. Tapping it
 // unrolls the stage's instructions, its goals and HAJIME. ✕ goes back to the map.
 // Based on the a47f98d prototype.
@@ -16,6 +18,9 @@ struct ShrineFocusView: View {
     let canLight: Bool                  // the shrine before this one is lit
     let swingsHere: Int
     let hotaruHere: Int                 // hotaru formed at this stage
+    let bagPoint: CGPoint               // NIMOTSU in the nav bar: where bottles fly from
+    let lightRequest: Int               // bumped when a bottle is confirmed in NIMOTSU
+    let onNudgeBag: () -> Void
     let lightCandle: () -> Bool         // persist one candle (spends a bottle); false if it couldn't
     let onHajime: () -> Void
     let onDismiss: () -> Void
@@ -27,7 +32,6 @@ struct ShrineFocusView: View {
     @State private var gateLight: Double   // 0 dark → 1 lit
     @State private var isLighting = false
     @State private var shake: CGFloat = 0
-    @State private var gaugePulse = false
     @State private var hint: String?
     @State private var scrollOpen: CGFloat = 0   // 0 rolled → 1 unrolled
 
@@ -35,13 +39,16 @@ struct ShrineFocusView: View {
     private static let gateSize: CGFloat = 170
 
     init(stage: Stage, canLight: Bool, initialLit: Int, hotaruHeld: Int,
-         swingsHere: Int, hotaruHere: Int,
-         lightCandle: @escaping () -> Bool, onHajime: @escaping () -> Void,
+         swingsHere: Int, hotaruHere: Int, bagPoint: CGPoint, lightRequest: Int,
+         onNudgeBag: @escaping () -> Void, lightCandle: @escaping () -> Bool, onHajime: @escaping () -> Void,
          onDismiss: @escaping () -> Void) {
         self.stage = stage
         self.canLight = canLight
         self.swingsHere = swingsHere
         self.hotaruHere = hotaruHere
+        self.bagPoint = bagPoint
+        self.lightRequest = lightRequest
+        self.onNudgeBag = onNudgeBag
         self.lightCandle = lightCandle
         self.onHajime = onHajime
         self.onDismiss = onDismiss
@@ -99,7 +106,7 @@ struct ShrineFocusView: View {
                     )
                     .offset(x: isNext ? shake : 0)
                     .contentShape(Rectangle())
-                    .onTapGesture { if isNext { tapCandle(layout: layout) } }
+                    .onTapGesture { if isNext { tapCandle() } }
                     .position(layout.candles[i])
                 }
 
@@ -135,6 +142,11 @@ struct ShrineFocusView: View {
                 .buttonStyle(.plain)
                 .position(x: geo.size.width - 34, y: 30)
             }
+            .onChange(of: lightRequest) { _, _ in
+                guard canLight, hasBottle, !isOpen, !isLighting else { return }
+                hint = nil
+                Task { await lightNextCandle(layout: layout) }
+            }
             #if DEBUG
             .task { await runDebugLaunchOptions(layout: layout) }
             #endif
@@ -144,13 +156,18 @@ struct ShrineFocusView: View {
 
     #if DEBUG
     /// Simulator testing (see MainMapView's -autoShrine):
-    ///   -autoCandle  tap the candle 1.5 s after entering
+    ///   -autoCandle  tap the candle 1.5 s after entering, then (with a full bottle)
+    ///                light it as if the bottle was confirmed in NIMOTSU
     ///   -autoScroll  unroll the scroll once the gate is lit
     private func runDebugLaunchOptions(layout: Layout) async {
         let args = ProcessInfo.processInfo.arguments
         if args.contains("-autoCandle") && !isOpen {
             try? await Task.sleep(nanoseconds: 1_500_000_000)
-            tapCandle(layout: layout)
+            tapCandle()
+            if canLight && hasBottle {
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
+                await lightNextCandle(layout: layout)
+            }
         }
         if args.contains("-autoScroll") {
             while gateLight < 1 { try? await Task.sleep(nanoseconds: 200_000_000) }
@@ -162,18 +179,21 @@ struct ShrineFocusView: View {
 
     // MARK: - Price (locked)
 
-    /// Bottle → candle as icons, and one line only after a tap that can't light.
+    /// Full bottle → candle as icons (the bottle dim when none is held), and one
+    /// line only after a tap that can't light.
     private var price: some View {
         VStack(spacing: 12) {
             HStack(spacing: 14) {
-                BottleGauge(fill: Double(hotaru % HotaruEconomy.perBottle) / Double(HotaruEconomy.perBottle),
-                            fullBottles: hotaru / HotaruEconomy.perBottle)
-                    .scaleEffect(gaugePulse ? 1.15 : 1)
+                BottleIcon(fill: 1, glow: hasBottle)
+                    .opacity(hasBottle ? 1 : 0.35)
                 Text("→")
                     .font(.pixelify(size: 20, weight: .bold))
                     .foregroundColor(.white.opacity(0.5))
                 HStack(spacing: 4) {
-                    MiniCandle()
+                    Image("candleSprite")
+                        .interpolation(.none)
+                        .resizable()
+                        .frame(width: 12, height: 28)
                     Text("×\(stage.candlesRequired - lit)")
                         .font(.pixelify(size: 16, weight: .bold))
                         .foregroundColor(.white.opacity(0.7))
@@ -191,34 +211,36 @@ struct ShrineFocusView: View {
 
     // MARK: - Lighting
 
-    private func tapCandle(layout: Layout) {
+    /// The candle itself doesn't take bottles: with one to spend it points to
+    /// NIMOTSU; without one it shakes and says how to get one.
+    private func tapCandle() {
         guard !isLighting else { return }
-        guard canLight, hasBottle else {
-            UINotificationFeedbackGenerator().notificationOccurred(.error)
-            withAnimation(.spring(response: 0.15, dampingFraction: 0.2)) { shake = 8; gaugePulse = canLight }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-                withAnimation(.spring(response: 0.25, dampingFraction: 0.5)) { shake = 0; gaugePulse = false }
-            }
-            withAnimation(.easeOut(duration: 0.3)) {
-                hint = canLight ? "Train to fill a bottle of hotaru." : "Light the shrine before this one first."
-            }
+        if canLight && hasBottle {
+            hint = nil
+            onNudgeBag()
             return
         }
-        hint = nil
-        Task { await lightNextCandle(layout: layout) }
+        UINotificationFeedbackGenerator().notificationOccurred(.error)
+        withAnimation(.spring(response: 0.15, dampingFraction: 0.2)) { shake = 8 }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+            withAnimation(.spring(response: 0.25, dampingFraction: 0.5)) { shake = 0 }
+        }
+        withAnimation(.easeOut(duration: 0.3)) {
+            hint = canLight ? "Train to fill a bottle of hotaru." : "Light the shrine before this one first."
+        }
     }
 
-    /// One full bottle flies from the gauge to the candle's wick and lights it;
+    /// One full bottle flies from NIMOTSU to the candle's wick and lights it;
     /// when it's the last candle, the gate lights and the scroll appears.
     @MainActor
     private func lightNextCandle(layout: Layout) async {
         isLighting = true
         defer { isLighting = false }
         let target = layout.flame(of: lit)
-        let mid = CGPoint(x: (layout.footer.x + target.x) / 2, y: target.y - 110)
+        let mid = CGPoint(x: (bagPoint.x + target.x) / 2, y: target.y - 110)
 
         hotaru -= HotaruEconomy.perBottle
-        flightPos = layout.footer
+        flightPos = bagPoint
         try? await Task.sleep(nanoseconds: 30_000_000)
         withAnimation(.easeOut(duration: 0.5)) { flightPos = mid }
         try? await Task.sleep(nanoseconds: 500_000_000)
@@ -397,17 +419,6 @@ private struct StageScroll: View {
 }
 
 // MARK: - Candles
-
-/// Small candle icon for the price row.
-private struct MiniCandle: View {
-    var body: some View {
-        VStack(spacing: 0) {
-            Rectangle().fill(Color(white: 0.15)).frame(width: 2, height: 3)
-            Rectangle().fill(Color(white: 0.55)).frame(width: 8, height: 18)
-            Rectangle().fill(Color(white: 0.3)).frame(width: 12, height: 3)
-        }
-    }
-}
 
 /// Placeholder pixel candle. Lit: flickering two-tone flame with a warm glow.
 /// Ready to light: a pulsing lime ring where the flame would be.
