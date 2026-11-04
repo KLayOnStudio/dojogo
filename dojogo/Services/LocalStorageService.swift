@@ -18,6 +18,7 @@ class LocalStorageService: ObservableObject {
     private let litCandlesKeyPrefix = "lit_candles_"
     private let stageHotaruKeyPrefix = "stage_hotaru_"
     private let selectedAvatarKey = "selected_avatar"
+    private let customAvatarKey = "custom_avatar"
     private let sessionIntroSeenKey = "session_intro_seen"
     private let lastSensorModeKey = "last_sensor_mode"
     private let lastSeenAnnouncementIdKey = "last_seen_announcement_id"
@@ -374,6 +375,15 @@ class LocalStorageService: ObservableObject {
 
     func getSelectedAvatar() -> String {
         return userDefaults.string(forKey: selectedAvatarKey) ?? LocalStorageService.availableAvatars[0]
+    }
+
+    /// The player's custom avatar code, kept while an OG avatar is selected.
+    func getCustomAvatar() -> String {
+        userDefaults.string(forKey: customAvatarKey) ?? CustomAvatar.default.code
+    }
+
+    func saveCustomAvatar(_ code: String) {
+        userDefaults.set(code, forKey: customAvatarKey)
     }
 
     // MARK: - Session Intro

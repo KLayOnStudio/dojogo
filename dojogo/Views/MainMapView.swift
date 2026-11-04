@@ -54,6 +54,9 @@ struct MainMapView: View {
     @State private var avatarPosition: CGPoint = Stage.allStages[0].mapPosition
     @State private var avatarFacingRight = true
     @State private var selectedAvatar: String = LocalStorageService.shared.getSelectedAvatar()
+    #if DEBUG
+    @State private var showDebugAvatarBuilder = false
+    #endif
     @State private var boatBob: CGFloat = 0
     @State private var boatSway: CGFloat = 0
     @State private var showAnnouncements = false
@@ -656,6 +659,11 @@ struct MainMapView: View {
             )
             .presentationBackground(.clear)
         }
+        #if DEBUG
+        .fullScreenCover(isPresented: $showDebugAvatarBuilder) {
+            AvatarBuilderView(initial: CustomAvatar(code: selectedAvatar) ?? .default) { selectedAvatar = $0 }
+        }
+        #endif
         .sheet(isPresented: $showItemBag) {
             ItemBagView(
                 hotaruHeld: hotaruHeld,
@@ -791,6 +799,13 @@ struct MainMapView: View {
     private func runWorldDebugLaunchOptions() {
         let args = ProcessInfo.processInfo.arguments
         let store = LocalStorageService.shared
+        // -customAvatar: wear a sample custom avatar; -avatarBuilder: open the builder
+        if args.contains("-customAvatar") {
+            selectedAvatar = "c1:020102010202040103"
+        }
+        if args.contains("-avatarBuilder") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { showDebugAvatarBuilder = true }
+        }
         if args.contains("-worldDebug") {
             if store.getHotaruCount(for: hotaruUserId) < HotaruEconomy.perBottle {
                 store.addHotaru(HotaruEconomy.perBottle, for: hotaruUserId)

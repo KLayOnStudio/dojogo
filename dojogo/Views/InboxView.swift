@@ -287,10 +287,7 @@ private struct NotificationCard: View {
 
     private var avatarView: some View {
         let name = notification.senderAvatar ?? "kendoka"
-        return Image(name)
-            .interpolation(.none)
-            .resizable()
-            .aspectRatio(contentMode: .fit)
+        return AvatarSprite(name: name)
             .frame(width: avatarSize, height: avatarSize)
             .frame(width: avatarSize, height: avatarSize / 2, alignment: .top)
             .clipped()

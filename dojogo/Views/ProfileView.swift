@@ -16,9 +16,13 @@ struct ProfileView: View {
     // Edit mode
     @State private var isEditing = false
 
-    // Avatar selection
-    private let avatars = LocalStorageService.availableAvatars
+    // Avatar selection: the OG avatars, then the player's custom one (last)
+    private let ogAvatars = LocalStorageService.availableAvatars
+    @State private var customAvatar = LocalStorageService.shared.getCustomAvatar()
     @State private var selectedAvatarIndex: Int = 0
+    @State private var showAvatarBuilder = false
+    private var avatars: [String] { ogAvatars + [customAvatar] }
+    private var isCustomSelected: Bool { selectedAvatarIndex == ogAvatars.count }
 
     // Dojo autocomplete
     @State private var allDojoNames: [String] = []
@@ -83,15 +87,23 @@ struct ProfileView: View {
                                 }
 
                                 VStack(spacing: 8) {
-                                    Image(avatars[selectedAvatarIndex])
-                                        .interpolation(.none)
-                                        .resizable()
-                                        .scaledToFit()
+                                    AvatarSprite(name: avatars[selectedAvatarIndex])
                                         .frame(width: 96, height: 96)
 
-                                    Text("\(selectedAvatarIndex + 1) / \(avatars.count)")
-                                        .font(.pixelify(size: 10))
-                                        .foregroundColor(.gray)
+                                    if isCustomSelected {
+                                        Button(action: { showAvatarBuilder = true }) {
+                                            Text("EDIT")
+                                                .font(.pixelify(size: 11, weight: .bold))
+                                                .foregroundColor(.black)
+                                                .padding(.horizontal, 14)
+                                                .padding(.vertical, 4)
+                                                .background(Color.yellow)
+                                        }
+                                    } else {
+                                        Text("\(selectedAvatarIndex + 1) / \(ogAvatars.count)")
+                                            .font(.pixelify(size: 10))
+                                            .foregroundColor(.gray)
+                                    }
                                 }
 
                                 Button(action: {
@@ -407,6 +419,14 @@ struct ProfileView: View {
             }
         }
         .sheet(isPresented: $showAbout) { AboutView() }
+        .fullScreenCover(isPresented: $showAvatarBuilder) {
+            AvatarBuilderView(initial: CustomAvatar(code: customAvatar) ?? .default) { code in
+                customAvatar = code
+                LocalStorageService.shared.saveCustomAvatar(code)
+                selectedAvatarIndex = ogAvatars.count
+                syncAvatar(code)
+            }
+        }
         .sheet(isPresented: $showBetaInvite) { BetaInviteView() }
         .onAppear {
             loadUserData()
@@ -565,6 +585,10 @@ struct ProfileView: View {
         isPublic = user.isPublic
         let localAvatar = LocalStorageService.shared.getSelectedAvatar()
         let serverAvatar = user.avatar
+        if CustomAvatar.isCustom(serverAvatar) {
+            customAvatar = serverAvatar
+            LocalStorageService.shared.saveCustomAvatar(serverAvatar)
+        }
         if serverAvatar == "kendoka" && localAvatar != "kendoka" && avatars.contains(localAvatar) {
             selectedAvatarIndex = avatars.firstIndex(of: localAvatar) ?? 0
             syncAvatar(localAvatar)
