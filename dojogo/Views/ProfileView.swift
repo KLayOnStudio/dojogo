@@ -16,13 +16,13 @@ struct ProfileView: View {
     // Edit mode
     @State private var isEditing = false
 
-    // Avatar selection: the OG avatars, then the player's custom one (last)
+    // Avatar selection: the player's custom one (first, EDIT), then the OG avatars
     private let ogAvatars = LocalStorageService.availableAvatars
     @State private var customAvatar = LocalStorageService.shared.getCustomAvatar()
-    @State private var selectedAvatarIndex: Int = 0
+    @State private var selectedAvatarIndex: Int = 1       // the first OG avatar
     @State private var showAvatarBuilder = false
-    private var avatars: [String] { ogAvatars + [customAvatar] }
-    private var isCustomSelected: Bool { selectedAvatarIndex == ogAvatars.count }
+    private var avatars: [String] { [customAvatar] + ogAvatars }
+    private var isCustomSelected: Bool { selectedAvatarIndex == 0 }
 
     // Dojo autocomplete
     @State private var allDojoNames: [String] = []
@@ -100,7 +100,7 @@ struct ProfileView: View {
                                                 .background(Color.yellow)
                                         }
                                     } else {
-                                        Text("\(selectedAvatarIndex + 1) / \(ogAvatars.count)")
+                                        Text("\(selectedAvatarIndex) / \(ogAvatars.count)")
                                             .font(.pixelify(size: 10))
                                             .foregroundColor(.gray)
                                     }
@@ -423,7 +423,7 @@ struct ProfileView: View {
             AvatarBuilderView(initial: CustomAvatar(code: customAvatar) ?? .default) { code in
                 customAvatar = code
                 LocalStorageService.shared.saveCustomAvatar(code)
-                selectedAvatarIndex = ogAvatars.count
+                selectedAvatarIndex = 0
                 syncAvatar(code)
             }
         }
@@ -590,10 +590,10 @@ struct ProfileView: View {
             LocalStorageService.shared.saveCustomAvatar(serverAvatar)
         }
         if serverAvatar == "kendoka" && localAvatar != "kendoka" && avatars.contains(localAvatar) {
-            selectedAvatarIndex = avatars.firstIndex(of: localAvatar) ?? 0
+            selectedAvatarIndex = avatars.firstIndex(of: localAvatar) ?? 1
             syncAvatar(localAvatar)
         } else {
-            selectedAvatarIndex = avatars.firstIndex(of: serverAvatar) ?? 0
+            selectedAvatarIndex = avatars.firstIndex(of: serverAvatar) ?? 1
             LocalStorageService.shared.saveSelectedAvatar(serverAvatar)
         }
     }
