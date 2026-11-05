@@ -117,7 +117,7 @@ Everything is committed locally on branch `hotaru-swing-minigame`. It is **not p
 ### Navigation
 - **TEGAMI moved into NIMOTSU** as the 2nd keepsake slot: lit, pulsing and badged with unread mail; greyed and disabled once everything is read.
 - **The bottom bar** is NIMOTSU (carrying the unread badge) + INSIGHTS / RANKS / NAKAMA / PROFILE. Guests see NIMOTSU only.
-- **Open question:** greyed TEGAMI can't be tapped, so old letters can't be re-read. Ask if it should stay tappable.
+- **Decided:** greyed TEGAMI still opens the inbox, so old letters can be re-read.
 
 ### Debug
 - `-autoGuest -hotaruPreview` shows 6 hotaru, then the catch-scene look after 3 s. Add `-autoCatch` to auto-catch them into the bottle.

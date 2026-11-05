@@ -7,7 +7,7 @@
 // In a dark stage, a full bottle is tappable too: an icon-only question
 // (bottle → candle, ✓ ✗) asks whether to light the candle with it.
 // The tegami (letters) lives here too: lit with an unread count when there's
-// mail, greyed out once everything is read.
+// mail, greyed out once everything is read (still opens the inbox to re-read).
 // Empty slots hint that there's more to collect.
 
 import SwiftUI
@@ -116,6 +116,7 @@ struct ItemBagView: View {
     }
 
     /// Letters: lit with an unread badge when there's mail, greyed out otherwise.
+    /// Always opens the inbox, so old letters can be re-read.
     private var tegami: some View {
         Button(action: onOpenTegami) {
             TimelineView(.animation(paused: !hasUnread)) { timeline in
@@ -147,7 +148,6 @@ struct ItemBagView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(!hasUnread)
     }
 
     @ViewBuilder
