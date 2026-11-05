@@ -93,3 +93,38 @@ Everything is committed locally on branch `hotaru-swing-minigame`. It is **not p
 2. Make the generators skip existing images.
 3. Turn the code-drawn pieces the user picks into images: stage candle, scroll, catch bottle, hotaru.
 4. Still open: what clearing SHORE does; GROVE/PLAZA; reward unlocks; backend sync of hotaru/world/candles before release.
+
+---
+
+## Later on Nov 4: First Real Art, Bottle Lights, TEGAMI in NIMOTSU (`ea219fb`)
+
+### Art pipeline
+- **`art/` is the source folder** for hand-drawn pixel art. Drop in a 1× PNG named like the asset (e.g. `art/hotaruSprite.png`), then run `swift tools/import_art.swift` from the repo root. It writes the 1×/2×/3× imageset with nearest-neighbor scaling.
+- **The generators now skip art.** `tools/make_sprites.swift` and `tools/make_avatar_layers.py` skip any name that has `art/<name>.png`, so re-running them is safe. This resolves the "Before Pushing" warning above.
+- **Advice given:** don't resize pixel art in an editor. Blur comes from smooth scaling when drawn, so the app uses `.interpolation(.none)`.
+- **Sharp display sizes** for 32-px art on 3× iPhones are multiples of 10.67 pt (21.33 / 32 / 42.67).
+
+### Hotaru (first real art: 32×32)
+- **Everywhere:** used in session, the catch scene, the flight into the bottle, NIMOTSU, and next to the bottle count, at sharp sizes. The glow is now a soft radial fade instead of a flat disc.
+- **Motion:** an eased **turn-around flip** (~0.15 s) when the left/right direction changes, a **tilt** with the climb or dive (≤14°), and a quick **bank** (9°) on sudden turns. The user approved it.
+
+### Bottle lights (`Views/World/BottleLights.swift`)
+- **Filling:** one soft glow per hotaru drifts inside the glass, blinking out of step.
+- **Full:** the glass fills with light and all glows pulse **in sync**. The user approved it.
+- **Where:** in the NIMOTSU bottles, the boat bubble, and the catch scene. The catch-scene bottle now draws the bottle *art* (it was a code rectangle) and sizes itself from the art's pixel size.
+- **Drawing:** lights are drawn additively over the art. **When the bottle art lands, re-tune only `BottleArt.interior`.**
+
+### Navigation
+- **TEGAMI moved into NIMOTSU** as the 2nd keepsake slot: lit, pulsing and badged with unread mail; greyed and disabled once everything is read.
+- **The bottom bar** is NIMOTSU (carrying the unread badge) + INSIGHTS / RANKS / NAKAMA / PROFILE. Guests see NIMOTSU only.
+- **Open question:** greyed TEGAMI can't be tapped, so old letters can't be re-read. Ask if it should stay tappable.
+
+### Debug
+- `-autoGuest -hotaruPreview` shows 6 hotaru, then the catch-scene look after 3 s. Add `-autoCatch` to auto-catch them into the bottle.
+
+### Working preference
+- **The user does the visual checks** on their phone. Build, then say what to look at; no simulator screenshots unless asked.
+
+### Next
+1. The user is drawing art, starting with the bottle. When it lands: import it, re-tune `BottleArt.interior`, check the catch scene.
+2. Then the remaining items on the art list.
