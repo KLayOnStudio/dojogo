@@ -42,6 +42,10 @@ struct CueLightEmberView: View {
     let fadeSec: Double
     var isCollecting: Bool = false
     var onAllCollected: (_ caught: Int) -> Void = { _ in }
+    /// Debug builds: spawn this many hotaru on appear (see HotaruPreviewView),
+    /// and with `debugAutoCatch`, catch them one by one once collecting starts.
+    var debugHotaru: Int = 0
+    var debugAutoCatch = false
 
     @State private var lightStart: Date?
     @State private var scatterStart: Date?
@@ -80,6 +84,23 @@ struct CueLightEmberView: View {
                 .onChanged { value in catchHotaru(at: value.location) }
         )
         .allowsHitTesting(isCollecting)
+        .onAppear {
+            #if DEBUG
+            if debugHotaru > 0 {
+                field.debugSpawnHotaru(debugHotaru)
+                scheduleCleanup()
+            }
+            #endif
+        }
+        #if DEBUG
+        .task(id: isCollecting) {
+            guard isCollecting, debugAutoCatch else { return }
+            for _ in 0..<debugHotaru {
+                try? await Task.sleep(nanoseconds: 700_000_000)
+                field.debugCatchOne(now: Date())
+            }
+        }
+        #endif
         .onChange(of: isCollecting) { _, collecting in
             guard collecting else { return }
             field.beginCollecting(now: Date())
@@ -190,6 +211,7 @@ private final class EmberField {
     private var shards: Shatter?
     private var canvasSize: CGSize = .zero
     private var lastStep: Date?
+    private var debugPendingHotaru = 0
 
     private static let maxEmbers = 400
     private static let lifetimeCues = 1.6   // ember lifetime in cue intervals
@@ -197,7 +219,8 @@ private final class EmberField {
 
     /// When the field will have nothing left to animate (.distantFuture if a hotaru is alive).
     var quietDate: Date {
-        if !hotarus.isEmpty || gathering != nil || pendingGather != nil || collecting != nil {
+        if !hotarus.isEmpty || gathering != nil || pendingGather != nil || collecting != nil
+            || debugPendingHotaru > 0 {
             return .distantFuture
         }
         return max(embers.map(\.deathDate).max() ?? .distantPast, shards?.endDate ?? .distantPast)
@@ -229,6 +252,16 @@ private final class EmberField {
     func requestGather(at date: Date) {
         pendingGather = date
     }
+
+    #if DEBUG
+    func debugSpawnHotaru(_ count: Int) { debugPendingHotaru = count }
+
+    /// Catch one hotaru as if it were touched (preview only).
+    func debugCatchOne(now: Date) {
+        guard let h = hotarus.first(where: { !$0.hasEscaped(at: now) }) else { return }
+        _ = catchHotaru(at: h.position(at: now), now: now)
+    }
+    #endif
 
     func prune(now: Date) {
         embers.removeAll { $0.isDead(at: now) }
@@ -280,6 +313,16 @@ private final class EmberField {
 
     func step(now: Date, size: CGSize) {
         canvasSize = size
+        #if DEBUG
+        if debugPendingHotaru > 0, size != .zero {
+            for i in 0..<debugPendingHotaru {
+                let start = CGPoint(x: size.width * .random(in: 0.2...0.8), y: size.height * .random(in: 0.2...0.7))
+                let mass = [300.0, 1500, 3500, 6500][i % 4]
+                hotarus.append(Hotaru(born: now, start: start, mass: mass, canvas: size))
+            }
+            debugPendingHotaru = 0
+        }
+        #endif
         let dt = min(1.0 / 20, max(0, now.timeIntervalSince(lastStep ?? now)))
         lastStep = now
         for i in hotarus.indices {
@@ -609,6 +652,10 @@ private struct Hotaru {
     private var targetSpeed: Double = 0      // hovers where it formed at first
     private var nextTurn: Double = 1.2       // seconds since born
     private let flutterPhase: Double
+    // Sprite pose, eased per frame so turns read as motion
+    private var facing: Double = 1           // -1 left … 1 right; passes through 0 = turning around
+    private var tilt: Double = 0             // radians, nose up/down with the flight direction
+    private var bank: Double = 0             // brief rock on a sudden turn, decays
     let blinkOffset: Double    // 0...1, so hotaru flash out of step
     private var escapeAt: Date?
     private var escapeDir = CGVector(dx: 0, dy: -1)
@@ -623,6 +670,8 @@ private struct Hotaru {
     private static let flightSec: ClosedRange<Double> = 0.4...1.6   // between sudden turns
     private static let hoverSec: ClosedRange<Double> = 0.5...1.2
     private static let edgeMargin: CGFloat = 50
+    private static let maxTilt = 14 * Double.pi / 180
+    private static let turnBank = 9 * Double.pi / 180
 
     /// Touch anywhere inside the outer glow (at its largest) to catch, plus finger slop.
     var catchRadius: CGFloat { max(50, radius * Self.glowRatio * Self.maxSwell + 12) }
@@ -672,6 +721,7 @@ private struct Hotaru {
                 // Sudden turn: 60–150° either way
                 heading += (Bool.random() ? 1 : -1) * .random(in: 1.05...2.6)
             }
+            bank = (Bool.random() ? 1 : -1) * Self.turnBank
             if !nearEdge && Double.random(in: 0...1) < Self.hoverChance {
                 targetSpeed = .random(in: 0...8)
                 nextTurn = t + .random(in: Self.hoverSec)
@@ -685,6 +735,18 @@ private struct Hotaru {
         let h = heading + 0.35 * sin(flutterPhase + t * 3.1)     // slight flutter
         pos.x = min(max(pos.x + CGFloat(cos(h) * speed * dt), 0), bounds.width)
         pos.y = min(max(pos.y + CGFloat(sin(h) * speed * dt), 0), bounds.height)
+
+        // Pose: turn around when the left/right direction changes (ignore near-vertical
+        // flight so it doesn't flicker), tip the nose with the climb, settle when hovering.
+        let moving = min(1, speed / 20)
+        if abs(cos(h)) > 0.25 {
+            let target: Double = cos(h) < 0 ? -1 : 1
+            facing += (target - facing) * min(1, dt * 14)            // ~0.15 s to turn around
+        }
+        let side: Double = facing < 0 ? -1 : 1
+        let targetTilt = sin(h) * Self.maxTilt * side * moving        // screen y is down: climbing = nose up
+        tilt += (targetTilt - tilt) * min(1, dt * 8)
+        bank *= exp(-dt * 6)
     }
 
     func position(at now: Date) -> CGPoint {
@@ -723,16 +785,52 @@ private struct Hotaru {
         let opacity = formedPeak * level * (1 - escape)
         let swell = 1 + CGFloat(breathe) * (0.35 + 0.35 * CGFloat(sin(pulseFreq * 0.7 * t + phase.x)))
         Self.drawBody(in: &ctx, at: position(at: now), radius: radius, opacity: opacity,
-                      glowScale: swell, glowBoost: breathe)
+                      glowScale: swell, glowBoost: breathe,
+                      facing: CGFloat(facing), rotation: .radians(tilt + bank))
     }
 
+    /// Pixel size of the hotaru art (art/hotaruSprite.png).
+    static let spritePixels: CGFloat = 32
+    /// One art pixel per screen pixel on a 3× screen; sharp sizes are whole multiples of this.
+    static let crispStep = spritePixels / 3
+
+    /// Nearest sharp size to `approx` (21.33, 32, 42.67 pt …), never below `minSide`.
+    static func crispSide(_ approx: CGFloat, min minSide: CGFloat = crispStep * 2) -> CGFloat {
+        max(minSide, (approx / crispStep).rounded() * crispStep)
+    }
+
+    /// Glow (code) + the hotaru sprite (art). `side` defaults to the sharp size
+    /// matching `radius`; pass an exact side for things that shrink in motion.
+    /// `facing` mirrors the sprite (−1 = facing left; values between are mid-turn),
+    /// `rotation` tips it with the flight direction.
     static func drawBody(in ctx: inout GraphicsContext, at p: CGPoint, radius r: CGFloat, opacity: Double,
-                         glowScale: CGFloat = 1, glowBoost: Double = 0) {
-        let glow = r * glowRatio * glowScale
+                         glowScale: CGFloat = 1, glowBoost: Double = 0,
+                         side: CGFloat? = nil, facing: CGFloat = 1, rotation: Angle = .zero) {
+        guard opacity > 0.001 else { return }
+        // Soft glow: bright at the body, fading to nothing at the edge
+        let glow = r * glowRatio * glowScale * 1.3
+        let lime = EmberColor.hotaru.color
+        let core = opacity * (0.35 + 0.2 * glowBoost)
         ctx.fill(Path(ellipseIn: CGRect(x: p.x - glow, y: p.y - glow, width: glow * 2, height: glow * 2)),
-                 with: .color(EmberColor.hotaru.color.opacity(opacity * (0.18 + 0.1 * glowBoost))))
-        ctx.fill(Path(ellipseIn: CGRect(x: p.x - r, y: p.y - r, width: r * 2, height: r * 2)),
-                 with: .color(EmberColor.hotaru.color.opacity(opacity)))
+                 with: .radialGradient(Gradient(stops: [
+                    .init(color: lime.opacity(core), location: 0),
+                    .init(color: lime.opacity(core * 0.35), location: 0.45),
+                    .init(color: lime.opacity(0), location: 1),
+                 ]), center: p, startRadius: 0, endRadius: glow))
+
+        let s = side ?? crispSide(r * 2.4)
+        // Land on whole screen pixels (3×) so art pixels don't straddle device pixels
+        let cx = (p.x * 3).rounded() / 3
+        let cy = (p.y * 3).rounded() / 3
+        var c = ctx
+        c.opacity = opacity
+        c.translateBy(x: cx, y: cy)
+        if rotation != .zero { c.rotate(by: rotation) }
+        // facing -1…1: mirrored around the vertical axis; in between it's mid-turn
+        let fx = abs(facing) < 0.08 ? (facing < 0 ? -0.08 : 0.08) : facing
+        c.scaleBy(x: fx, y: 1)
+        c.draw(c.resolve(Image("hotaruSprite").interpolation(.none)),
+               in: CGRect(x: -s / 2, y: -s / 2, width: s, height: s))
     }
 }
 
@@ -752,7 +850,12 @@ private final class Collecting {
 
     static let flightSec = 1.1
     private static let dimSec = 1.0
-    private static let bottleSize = CGSize(width: 84, height: 130)
+    /// The bottle art at ~84 pt wide, a whole number of screen pixels per art pixel (sharp).
+    private static let bottleSize: CGSize = {
+        let art = UIImage(named: "bottleSprite")?.size ?? CGSize(width: 10, height: 14)
+        let perPixel = (84 * 3 / art.width).rounded(.down) / 3
+        return CGSize(width: art.width * perPixel, height: art.height * perPixel)
+    }()
     private static let bottleBottomMargin: CGFloat = 90
     private static let mouthPortion = 0.75   // of the flight spent arcing to the mouth
 
@@ -806,25 +909,16 @@ private final class Collecting {
             .filter { $0 <= now }.max()
         let flash = lastLanding.map { max(0, 1 - now.timeIntervalSince($0) / 0.5) } ?? 0
 
-        // Glass
-        ctx.fill(Path(rect), with: .color(.white.opacity(0.05 * fadeIn)))
-
-        // Fill rises with each catch
-        if total > 0, arrived > 0 {
-            let h = rect.height * 0.85 * CGFloat(arrived) / CGFloat(total)
-            let fill = CGRect(x: rect.minX, y: rect.maxY - h, width: rect.width, height: h)
-            ctx.fill(Path(fill), with: .color(EmberColor.hotaru.color.opacity(0.18 + 0.25 * flash)))
-        }
-
-        // Caught hotaru resting inside, blinking
-        let t = now.timeIntervalSince(start)
-        for f in flights where now.timeIntervalSince(f.start) >= Self.flightSec {
-            let p = CGPoint(x: rect.minX + rect.width * f.rest.x, y: rect.minY + rect.height * f.rest.y)
-            let o = 0.9 * Hotaru.fireflyBlink(t: t, period: 2.4, offset: f.blinkPhase / (2 * .pi))
-            Hotaru.drawBody(in: &ctx, at: p, radius: 3, opacity: o)
-        }
-
-        ctx.stroke(Path(rect), with: .color(.white.opacity(0.35 * fadeIn)), lineWidth: 2)
+        // The bottle (art), with one light per caught hotaru swarming inside;
+        // when every hotaru is in, the glass fills and the lights pulse together
+        var glassCtx = ctx
+        glassCtx.opacity = fadeIn
+        glassCtx.draw(glassCtx.resolve(Image("bottleSprite").interpolation(.none)), in: rect)
+        let i = BottleArt.interior
+        let glass = CGRect(x: rect.minX + i.minX * rect.width, y: rect.minY + i.minY * rect.height,
+                           width: i.width * rect.width, height: i.height * rect.height)
+        BottleArt.drawLights(in: &ctx, glass: glass, count: arrived, capacity: max(total, 1),
+                             time: now.timeIntervalSince(start), boost: flash)
 
         // Count beside the bottle — hidden until the first catch lands, pops on each landing
         if arrived > 0 {
@@ -833,7 +927,8 @@ private final class Collecting {
                 .font(.pixelify(size: 22 * scale, weight: .bold)))
             text.shading = .color(EmberColor.hotaru.color.opacity(0.75 + 0.25 * flash))
             let anchor = CGPoint(x: rect.maxX + 16, y: rect.maxY - 14)
-            Hotaru.drawBody(in: &ctx, at: CGPoint(x: anchor.x + 6, y: anchor.y), radius: 5, opacity: 0.9)
+            Hotaru.drawBody(in: &ctx, at: CGPoint(x: anchor.x + 6, y: anchor.y), radius: 5, opacity: 0.9,
+                            side: Hotaru.crispStep * 2)
             ctx.draw(text, at: CGPoint(x: anchor.x + 18, y: anchor.y), anchor: .leading)
         }
     }
@@ -861,7 +956,8 @@ private final class Collecting {
                 scale = 0.3
             }
             let r = max(3, f.radius * scale)
-            Hotaru.drawBody(in: &ctx, at: p, radius: r, opacity: 1, glowScale: 1.3, glowBoost: 1)
+            let side = max(Hotaru.crispStep, Hotaru.crispSide(f.radius * 2.4) * scale)
+            Hotaru.drawBody(in: &ctx, at: p, radius: r, opacity: 1, glowScale: 1.3, glowBoost: 1, side: side)
         }
     }
 
@@ -1049,3 +1145,24 @@ private final class Shatter {
         }
     }
 }
+
+#if DEBUG
+/// -hotaruPreview: a few hotaru of different sizes flying (session look), then the
+/// catch-scene look after 3 s — for checking the hotaru art without playing a session.
+struct HotaruPreviewView: View {
+    @State private var collecting = false
+
+    var body: some View {
+        ZStack {
+            Color(red: 0.06, green: 0.08, blue: 0.1).ignoresSafeArea()
+            CueLightEmberView(lightTrigger: 0, scatterTrigger: 0, shatterTrigger: 0,
+                              hotaruTrigger: 0, fadeSec: 2, isCollecting: collecting, debugHotaru: 6,
+                              debugAutoCatch: ProcessInfo.processInfo.arguments.contains("-autoCatch"))
+        }
+        .task {
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            collecting = true
+        }
+    }
+}
+#endif

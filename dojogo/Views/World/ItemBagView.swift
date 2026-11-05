@@ -6,6 +6,8 @@
 // island) — glowing and tappable while the boat waits at an island's mist.
 // In a dark stage, a full bottle is tappable too: an icon-only question
 // (bottle → candle, ✓ ✗) asks whether to light the candle with it.
+// The tegami (letters) lives here too: lit with an unread count when there's
+// mail, greyed out once everything is read.
 // Empty slots hint that there's more to collect.
 
 import SwiftUI
@@ -17,6 +19,10 @@ struct ItemBagView: View {
     var onUseShimenawa: (() -> Void)? = nil
     /// Non-nil in a dark stage that can be lit: a full bottle lights its candle.
     var onUseBottle: (() -> Void)? = nil
+    /// Unread letters (announcements + notifications); `hasUnread` covers news without a count.
+    var unreadLetters = 0
+    var hasUnread = false
+    var onOpenTegami: () -> Void = {}
 
     @Environment(\.dismiss) private var dismiss
     @State private var askingBottle = false
@@ -60,7 +66,7 @@ struct ItemBagView: View {
                     Image("hotaruSprite")
                         .interpolation(.none)
                         .resizable()
-                        .frame(width: 21, height: 21)
+                        .frame(width: 64.0 / 3, height: 64.0 / 3)   // sharp: 2 screen px per art px
                     Text("× \(hotaruHeld)")
                         .font(.pixelify(size: 20, weight: .bold))
                         .foregroundColor(Self.lime)
@@ -82,7 +88,7 @@ struct ItemBagView: View {
                         }
                     }
                     .frame(width: 72)
-                    slot { EmptyView() }.frame(width: 72)
+                    slot { tegami }.frame(width: 72)
                     slot { EmptyView() }.frame(width: 72)
                     Spacer()
                 }
@@ -107,6 +113,41 @@ struct ItemBagView: View {
             if ProcessInfo.processInfo.arguments.contains("-autoAskBottle") && onUseBottle != nil { askingBottle = true }
         }
         #endif
+    }
+
+    /// Letters: lit with an unread badge when there's mail, greyed out otherwise.
+    private var tegami: some View {
+        Button(action: onOpenTegami) {
+            TimelineView(.animation(paused: !hasUnread)) { timeline in
+                let pulse = hasUnread ? 0.5 + 0.5 * sin(timeline.date.timeIntervalSinceReferenceDate * 2.4) : 0
+                ZStack(alignment: .topTrailing) {
+                    Image("tegami")
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 34, height: 34)
+                        .saturation(hasUnread ? 1 : 0)
+                        .opacity(hasUnread ? 0.85 + 0.15 * pulse : 0.3)
+                        .scaleEffect(hasUnread ? 1 + 0.04 * pulse : 1)
+                    if hasUnread {
+                        ZStack {
+                            Circle()
+                                .fill(Color.red)
+                                .frame(width: unreadLetters > 0 ? 16 : 10, height: unreadLetters > 0 ? 16 : 10)
+                            if unreadLetters > 0 {
+                                Text("\(min(unreadLetters, 9))")
+                                    .font(.pixelify(size: 8, weight: .bold))
+                                    .foregroundColor(.white)
+                            }
+                        }
+                        .offset(x: 6, y: -6)
+                    }
+                }
+                .frame(width: 72, height: 64)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!hasUnread)
     }
 
     @ViewBuilder
@@ -192,7 +233,7 @@ struct ItemBagView: View {
     }
 }
 
-/// A bottle of hotaru: the bottle sprite with its lime fill, glowing when full.
+/// A bottle of hotaru: the bottle with its hotaru lights inside, glowing when full.
 struct BottleIcon: View {
     let fill: Double
     var glow = false
@@ -212,14 +253,8 @@ struct BottleIcon: View {
                 }
                 .offset(y: 10)
             }
-            Rectangle()
-                .fill(Self.lime.opacity(0.85))
-                .frame(width: 18, height: 25 * max(0, min(1, fill)))
-                .padding(.bottom, 3)
-            Image("bottleSprite")
-                .interpolation(.none)
-                .resizable()
-                .frame(width: 30, height: 42)
+            BottleWithLights(count: Int((max(0, min(1, fill)) * Double(HotaruEconomy.perBottle)).rounded()),
+                             size: CGSize(width: 30, height: 42))
         }
         .frame(width: 30, height: 42)
     }

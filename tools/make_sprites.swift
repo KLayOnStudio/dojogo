@@ -35,7 +35,17 @@ func png(_ grid: [[RGBA?]], scale: Int, to url: URL) {
 }
 
 /// Writes an imageset. `base` is the 1x pixel scale (e.g. 3 means 1x is drawn 3× the grid).
+/// Hand-drawn art in art/<name>.png wins: never overwrite it (see tools/import_art.swift).
+let artDir = assets.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("art")
+func hasArt(_ name: String) -> Bool {
+    FileManager.default.fileExists(atPath: artDir.appendingPathComponent("\(name).png").path)
+}
+
 func imageset(_ name: String, _ grid: [[RGBA?]], base: Int = 1, scales: [Int] = [1, 2, 3]) {
+    if hasArt(name) {
+        print("skip \(name) (art/\(name).png exists)")
+        return
+    }
     let dir = assets.appendingPathComponent("\(name).imageset")
     try? FileManager.default.removeItem(at: dir)
     try! FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

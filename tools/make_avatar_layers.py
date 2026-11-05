@@ -153,6 +153,10 @@ layers = {"avatarBody": body, "avatarGi": gi, "avatarHakama": hakama, "avatarHan
 
 
 def write(name, grid):
+    # Hand-drawn art in art/<name>.png wins: never overwrite it (see tools/import_art.swift)
+    if os.path.exists(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(ASSETS))), "art", name + ".png")):
+        print("skip", name, "(art exists)")
+        return
     folder = os.path.join(ASSETS, name + ".imageset")
     shutil.rmtree(folder, ignore_errors=True)
     os.makedirs(folder)

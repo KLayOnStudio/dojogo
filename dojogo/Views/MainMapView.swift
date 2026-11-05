@@ -56,6 +56,7 @@ struct MainMapView: View {
     @State private var selectedAvatar: String = LocalStorageService.shared.getSelectedAvatar()
     #if DEBUG
     @State private var showDebugAvatarBuilder = false
+    @State private var showHotaruPreview = false
     #endif
     @State private var boatBob: CGFloat = 0
     @State private var boatSway: CGFloat = 0
@@ -333,7 +334,7 @@ struct MainMapView: View {
                         hotaruHeld: hotaruHeld,
                         swingsHere: stageSwings[shrine.id] ?? 0,
                         hotaruHere: stageHotaru[shrine.id] ?? 0,
-                        bagPoint: CGPoint(x: geometry.size.width / (authViewModel.isGuest ? 2 : 6) / 2,
+                        bagPoint: CGPoint(x: geometry.size.width / (authViewModel.isGuest ? 1 : 5) / 2,
                                           y: geometry.size.height - 40),
                         lightRequest: shrineLightRequest,
                         onNudgeBag: nudgeBag,
@@ -440,7 +441,7 @@ struct MainMapView: View {
 
                     // Navigation Bar
                     HStack(spacing: 0) {
-                        // Nimotsu (item bag): bottles of hotaru, omamori
+                        // Nimotsu (item bag): bottles of hotaru, keepsakes, and the tegami (letters)
                         Button(action: {
                             hotaruHeld = LocalStorageService.shared.getHotaruCount(for: hotaruUserId)
                             showItemBag = true
@@ -459,6 +460,23 @@ struct MainMapView: View {
                                         }
                                     }
                                     .scaleEffect(bagPulse ? 1.3 : 1)
+                                    .overlay(alignment: .topTrailing) {
+                                        // Unread letters wait inside the bag
+                                        if hasUnreadAnnouncements || unreadNotificationCount > 0 {
+                                            ZStack {
+                                                Circle()
+                                                    .fill(Color.red)
+                                                    .frame(width: unreadNotificationCount > 0 ? 16 : 10,
+                                                           height: unreadNotificationCount > 0 ? 16 : 10)
+                                                if unreadNotificationCount > 0 {
+                                                    Text("\(min(unreadNotificationCount, 9))")
+                                                        .font(.pixelify(size: 8, weight: .bold))
+                                                        .foregroundColor(.white)
+                                                }
+                                            }
+                                            .offset(x: 4, y: -4)
+                                        }
+                                    }
                                 Text("NIMOTSU")
                                     .font(.pixelify(size: 9, weight: .bold))
                                     .foregroundColor(.white)
@@ -473,39 +491,6 @@ struct MainMapView: View {
                             resetWorldForTesting()
                         })
                         #endif
-
-                        // Tegami Button (inbox/announcements)
-                        Button(action: {
-                            showAnnouncements = true
-                        }) {
-                            VStack(spacing: 6) {
-                                ZStack(alignment: .topTrailing) {
-                                    Image("tegami")
-                                        .resizable()
-                                        .scaledToFit()
-                                        .frame(width: 36, height: 36)
-                                    if hasUnreadAnnouncements || unreadNotificationCount > 0 {
-                                        ZStack {
-                                            Circle()
-                                                .fill(Color.red)
-                                                .frame(width: unreadNotificationCount > 0 ? 16 : 10, height: unreadNotificationCount > 0 ? 16 : 10)
-                                            if unreadNotificationCount > 0 {
-                                                Text("\(min(unreadNotificationCount, 9))")
-                                                    .font(.pixelify(size: 8, weight: .bold))
-                                                    .foregroundColor(.white)
-                                            }
-                                        }
-                                        .offset(x: 2, y: -2)
-                                    }
-                                }
-                                Text("TEGAMI")
-                                    .font(.pixelify(size: 9, weight: .bold))
-                                    .foregroundColor(.white)
-                            }
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 12)
-                        }
-                        .buttonStyle(PixelButtonStyle())
 
                         if !authViewModel.isGuest {
                             // Insights Button
@@ -663,6 +648,9 @@ struct MainMapView: View {
         .fullScreenCover(isPresented: $showDebugAvatarBuilder) {
             AvatarBuilderView(initial: CustomAvatar(code: selectedAvatar) ?? .default) { selectedAvatar = $0 }
         }
+        .fullScreenCover(isPresented: $showHotaruPreview) {
+            HotaruPreviewView()
+        }
         #endif
         .sheet(isPresented: $showItemBag) {
             ItemBagView(
@@ -675,7 +663,13 @@ struct MainMapView: View {
                 onUseBottle: candlePromptActive ? {
                     showItemBag = false
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { shrineLightRequest += 1 }
-                } : nil
+                } : nil,
+                unreadLetters: unreadNotificationCount,
+                hasUnread: hasUnreadAnnouncements || unreadNotificationCount > 0,
+                onOpenTegami: {
+                    showItemBag = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { showAnnouncements = true }
+                }
             )
         }
         .sheet(isPresented: $showInsights) {
@@ -803,6 +797,9 @@ struct MainMapView: View {
         if args.contains("-customAvatar") {
             selectedAvatar = "c1:020102010202040103"
         }
+        if args.contains("-hotaruPreview") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { showHotaruPreview = true }
+        }
         if args.contains("-avatarBuilder") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) { showDebugAvatarBuilder = true }
         }
@@ -849,7 +846,7 @@ struct MainMapView: View {
         boatShimenawaTaken = true
         shimenawaHeld = LocalStorageService.shared.getShimenawaHeld(for: hotaruUserId)
 
-        let navItems: CGFloat = authViewModel.isGuest ? 2 : 6
+        let navItems: CGFloat = authViewModel.isGuest ? 1 : 5   // NIMOTSU is first; TEGAMI lives inside it
         let bag = CGPoint(x: screen.width / navItems / 2, y: screen.height - 40)
         keepsakeProgress = 0
         keepsakeFlight = KeepsakeFlight(sprite: "shimenawaSprite", from: start, to: bag)

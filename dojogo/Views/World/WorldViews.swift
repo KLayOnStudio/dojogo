@@ -183,7 +183,7 @@ struct VoyageBoatView: View {
     }
 }
 
-/// Bottle sprite with its fill level; full bottles shown as small glowing dots above it.
+/// Bottle with its hotaru lights; full bottles shown as small glowing dots above it.
 struct BottleGauge: View {
     let fill: Double
     let fullBottles: Int
@@ -199,18 +199,8 @@ struct BottleGauge: View {
                     }
                 }
             }
-            ZStack(alignment: .bottom) {
-                // Fill sits inside the glass (bottle sprite interior ≈ x 2…8 of 10, y 5…13 of 14)
-                Rectangle()
-                    .fill(Self.lime.opacity(0.8))
-                    .frame(width: 17, height: 23 * max(0, min(1, fill)))
-                    .padding(.bottom, 3)
-                Image("bottleSprite")
-                    .interpolation(.none)
-                    .resizable()
-                    .frame(width: 28, height: 40)
-            }
-            .frame(width: 28, height: 40)
+            BottleWithLights(count: Int((max(0, min(1, fill)) * Double(HotaruEconomy.perBottle)).rounded()),
+                             size: CGSize(width: 30, height: 42))
         }
         .padding(6)
         .background(Color.black.opacity(0.35))
