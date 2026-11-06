@@ -852,7 +852,7 @@ private final class Collecting {
     private static let dimSec = 1.0
     /// The bottle art at ~84 pt wide, a whole number of screen pixels per art pixel (sharp).
     private static let bottleSize: CGSize = {
-        let art = UIImage(named: "bottleSprite")?.size ?? CGSize(width: 10, height: 14)
+        let art = BottleArt.pixels
         let perPixel = (84 * 3 / art.width).rounded(.down) / 3
         return CGSize(width: art.width * perPixel, height: art.height * perPixel)
     }()

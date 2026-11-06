@@ -136,6 +136,49 @@ struct WorldFogView: View, Animatable {
 /// The small boat with a bow lantern. Its lantern glows and it bobs when a
 /// voyage is ready — the only cue, no text. Until it's taken, a glowing
 /// shimenawa lies on deck: the key for landing on a new island.
+/// The kobune art: art/kobuneSprite.png and kobuneLitSprite.png (same 48×32 canvas).
+/// Shown at 4/3 pt per art pixel — 4 screen px per art px on 3× phones, the same
+/// pixel size as the avatar riding in it — so the two read as one picture.
+enum KobuneArt {
+    static let pixels = CGSize(width: 48, height: 32)
+    static let pointsPerPixel: CGFloat = 4.0 / 3
+    static let size = CGSize(width: pixels.width * pointsPerPixel, height: pixels.height * pointsPerPixel)
+
+    /// Center of the lantern (lower left of the art), in art pixels.
+    static let lantern = CGPoint(x: 8.5, y: 22.5)
+    /// The rider's 32×32 avatar canvas: its top-left in boat art pixels
+    /// ((8, 0) = centered). Drawn on top of the boat (the whole avatar shows),
+    /// raised 8 px so it stands on the deck.
+    static let riderTopLeft = CGPoint(x: 8, y: -8)
+    static let riderSide: CGFloat = 32 * pointsPerPixel
+
+    /// Offset in points from the boat's center to a point in the art (mirrored when flipped).
+    static func offset(ofPixel p: CGPoint, flipped: Bool = false) -> CGSize {
+        let x = (p.x - pixels.width / 2) * pointsPerPixel
+        return CGSize(width: flipped ? -x : x, height: (p.y - pixels.height / 2) * pointsPerPixel)
+    }
+
+    static var riderOffset: CGSize {
+        offset(ofPixel: CGPoint(x: riderTopLeft.x + 16, y: riderTopLeft.y + 16))
+    }
+
+    static let lanternColor = Color(red: 1, green: 0.75, blue: 0.4)
+}
+
+/// The avatar standing in the boat, at the boat's pixel size.
+struct KobuneRider: View {
+    let avatarName: String
+    var flipped = false
+
+    var body: some View {
+        AvatarSprite(name: avatarName)
+            .frame(width: KobuneArt.riderSide, height: KobuneArt.riderSide)
+            .scaleEffect(x: flipped ? -1 : 1, y: 1)
+            .offset(x: flipped ? -KobuneArt.riderOffset.width : KobuneArt.riderOffset.width,
+                    y: KobuneArt.riderOffset.height)
+    }
+}
+
 struct VoyageBoatView: View {
     let ready: Bool              // glow cue
     let bottleFill: Double       // 0…1 of the bottle being filled
@@ -143,6 +186,10 @@ struct VoyageBoatView: View {
     var flipped = false
     var showsBottle = true
     var showsShimenawa = false
+    /// The avatar riding in the boat (e.g. waiting at the dock), drawn on top of it.
+    var rider: String? = nil
+    /// 1 → 0: the lantern catching (a bigger, brighter burst of its glow).
+    var flare: CGFloat = 0
     let onTap: () -> Void
 
     var body: some View {
@@ -150,20 +197,30 @@ struct VoyageBoatView: View {
             TimelineView(.animation(paused: !ready)) { timeline in
                 let t = timeline.date.timeIntervalSinceReferenceDate
                 let pulse = ready ? 0.5 + 0.5 * sin(t * 2.4) : 0
+                let bob = ready ? CGFloat(sin(t * 1.6)) * 2 : 0
                 ZStack {
-                    if ready {
+                    if ready || flare > 0 {
+                        // The lit lantern's glow (lower left of the art)
+                        let l = KobuneArt.offset(ofPixel: KobuneArt.lantern, flipped: flipped)
                         Circle()
-                            .fill(RadialGradient(colors: [Color(red: 1, green: 0.75, blue: 0.4).opacity(0.25 + 0.3 * pulse), .clear],
+                            .fill(RadialGradient(colors: [KobuneArt.lanternColor.opacity(min(1, 0.25 + 0.3 * pulse + 0.6 * flare)), .clear],
                                                  center: .center, startRadius: 0, endRadius: 30))
                             .frame(width: 60, height: 60)
-                            .offset(x: flipped ? -12 : 12, y: -10)
+                            .scaleEffect(1 + 1.2 * flare)
+                            .offset(x: l.width, y: l.height + bob)
                     }
-                    Image(ready ? "kobuneLitSprite" : "kobuneSprite")
-                        .interpolation(.none)
-                        .resizable()
-                        .frame(width: 56, height: 42)
-                        .scaleEffect(x: flipped ? -1 : 1, y: 1)
-                        .offset(y: ready ? CGFloat(sin(t * 1.6)) * 2 : 0)
+                    ZStack {
+                        Image(ready ? "kobuneLitSprite" : "kobuneSprite")
+                            .interpolation(.none)
+                            .resizable()
+                            .frame(width: KobuneArt.size.width, height: KobuneArt.size.height)
+                            .scaleEffect(x: flipped ? -1 : 1, y: 1)
+                        if let rider {
+                            KobuneRider(avatarName: rider, flipped: flipped)
+                                .transition(.opacity)
+                        }
+                    }
+                    .offset(y: bob)
                     if showsShimenawa {
                         GlowingKeepsake(sprite: "shimenawaSprite", size: CGSize(width: 26, height: 8), glowing: ready)
                             .offset(x: flipped ? 6 : -6, y: 4)
@@ -200,7 +257,7 @@ struct BottleGauge: View {
                 }
             }
             BottleWithLights(count: Int((max(0, min(1, fill)) * Double(HotaruEconomy.perBottle)).rounded()),
-                             size: CGSize(width: 30, height: 42))
+                             size: BottleIcon.size)
         }
         .padding(6)
         .background(Color.black.opacity(0.35))
@@ -221,23 +278,22 @@ struct SailingBoatView: View {
     var avatarName: String = LocalStorageService.shared.getSelectedAvatar()
 
     var body: some View {
+        let lantern = KobuneArt.offset(ofPixel: KobuneArt.lantern)
         ZStack {
+            // The lantern's glow, behind everything (flips with the boat)
+            Circle()
+                .fill(RadialGradient(colors: [KobuneArt.lanternColor.opacity(0.45), .clear],
+                                     center: .center, startRadius: 0, endRadius: 40))
+                .frame(width: 80, height: 80)
+                .offset(lantern)
             Image("kobuneLitSprite")
                 .interpolation(.none)
                 .resizable()
-                .frame(width: 56, height: 42)
-            AvatarView(avatarName: avatarName)
-                .scaleEffect(0.55)
-                .offset(y: -22)
+                .frame(width: KobuneArt.size.width, height: KobuneArt.size.height)
+            KobuneRider(avatarName: avatarName)
         }
         .scaleEffect(x: facingLeft ? -1 : 1, y: 1)
         .offset(y: 2 * sin(clock * 3))
-        .background(
-            Circle()
-                .fill(RadialGradient(colors: [Color(red: 1, green: 0.75, blue: 0.4).opacity(0.45), .clear],
-                                     center: .center, startRadius: 0, endRadius: 40))
-                .frame(width: 80, height: 80)
-        )
         .position(x: position.x * screen.width, y: position.y * screen.height)
         .allowsHitTesting(false)
     }
@@ -303,8 +359,25 @@ struct FlyingKeepsakeView: View, Animatable {
     }
 }
 
-/// The haze around an island you haven't landed on: the boat can't pass it
-/// without a shimenawa.
+/// The dock's two rocks: art/dockRocks.png, and art/dockRocksShimenawa.png (same
+/// 80×24 canvas) once the shimenawa hangs between them. Shown at the kobune's
+/// pixel size (4/3 pt per art pixel).
+enum DockRocksArt {
+    static let pixels = CGSize(width: 80, height: 24)
+    static let size = CGSize(width: pixels.width * KobuneArt.pointsPerPixel,
+                             height: pixels.height * KobuneArt.pointsPerPixel)
+    /// Middle of the hung rope, in art pixels: where the flying shimenawa lands.
+    static let ropeMid = CGPoint(x: 45, y: 11)
+
+    /// Offset in points from the art's center to `ropeMid`.
+    static var ropeOffset: CGSize {
+        CGSize(width: (ropeMid.x - pixels.width / 2) * KobuneArt.pointsPerPixel,
+               height: (ropeMid.y - pixels.height / 2) * KobuneArt.pointsPerPixel)
+    }
+}
+
+/// The haze across the dock of an island you haven't landed on: you can't step
+/// ashore without hanging a shimenawa.
 struct MistBarrierView: View {
     var body: some View {
         TimelineView(.animation) { timeline in

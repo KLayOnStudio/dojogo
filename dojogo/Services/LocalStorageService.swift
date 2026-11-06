@@ -14,6 +14,8 @@ class LocalStorageService: ObservableObject {
     private let landedIslandsKeyPrefix = "landed_islands_v2_"   // v2: landing now needs a shimenawa
     private let shimenawaHeldKeyPrefix = "shimenawa_held_"
     private let boatShimenawaTakenKeyPrefix = "boat_shimenawa_taken_"
+    private let kobuneAwakenedKeyPrefix = "kobune_awakened_"   // a bottle woke the boat once
+    private let firstBottleSeenKeyPrefix = "first_bottle_seen_"   // NIMOTSU opened with a full bottle
     private let currentIslandKeyPrefix = "current_island_"
     private let litCandlesKeyPrefix = "lit_candles_"
     private let stageHotaruKeyPrefix = "stage_hotaru_"
@@ -194,6 +196,7 @@ class LocalStorageService: ObservableObject {
             where key.hasPrefix(stageSwingsKeyPrefix) || key.hasPrefix(hotaruCountKeyPrefix)
                 || key.hasPrefix(landedIslandsKeyPrefix) || key.hasPrefix(currentIslandKeyPrefix)
                 || key.hasPrefix(shimenawaHeldKeyPrefix) || key.hasPrefix(boatShimenawaTakenKeyPrefix)
+                || key.hasPrefix(kobuneAwakenedKeyPrefix) || key.hasPrefix(firstBottleSeenKeyPrefix)
                 || key.hasPrefix(litCandlesKeyPrefix) || key.hasPrefix(stageHotaruKeyPrefix) {
             userDefaults.removeObject(forKey: key)
         }
@@ -215,7 +218,7 @@ class LocalStorageService: ObservableObject {
 
     // MARK: - World (islands)
 
-    /// Islands the user has landed on. Once landed (shimenawa tied at the pier),
+    /// Islands the user has landed on. Once landed (shimenawa hung at the dock),
     /// the boat docks there freely on every later voyage.
     func getLandedIslands(for userId: String) -> Set<Int> {
         Set(userDefaults.array(forKey: landedIslandsKeyPrefix + userId) as? [Int] ?? [])
@@ -244,7 +247,37 @@ class LocalStorageService: ObservableObject {
         userDefaults.set(getShimenawaHeld(for: userId) + 1, forKey: shimenawaHeldKeyPrefix + userId)
     }
 
-    /// Ties a shimenawa at the island's pier: spends one and marks the island landed
+    /// The kobune's lantern is lit once with a full bottle of hotaru (spent); after
+    /// that the boat is awake: lit whenever the avatar comes aboard, sailing freely.
+    func isKobuneAwakened(for userId: String) -> Bool {
+        userDefaults.bool(forKey: kobuneAwakenedKeyPrefix + userId)
+    }
+
+    func awakenKobune(for userId: String) {
+        userDefaults.set(true, forKey: kobuneAwakenedKeyPrefix + userId)
+    }
+
+    /// The first full bottle puts a mark on NIMOTSU until the bag is opened.
+    func hasSeenFirstBottle(for userId: String) -> Bool {
+        userDefaults.bool(forKey: firstBottleSeenKeyPrefix + userId)
+    }
+
+    func markFirstBottleSeen(for userId: String) {
+        userDefaults.set(true, forKey: firstBottleSeenKeyPrefix + userId)
+    }
+
+    /// Spends one full bottle on the kobune's lantern and wakes the boat, in one step.
+    /// Returns false if it's already awake or no full bottle is held.
+    @discardableResult
+    func lightKobuneLantern(for userId: String) -> Bool {
+        let held = getHotaruCount(for: userId)
+        guard !isKobuneAwakened(for: userId), held >= HotaruEconomy.perBottle else { return false }
+        userDefaults.set(held - HotaruEconomy.perBottle, forKey: hotaruCountKeyPrefix + userId)
+        awakenKobune(for: userId)
+        return true
+    }
+
+    /// Hangs a shimenawa at the island's dock: spends one and marks the island landed
     /// in the same step, so a used rope can never leave the island unopened.
     /// Returns false if none are held.
     @discardableResult
@@ -260,7 +293,8 @@ class LocalStorageService: ObservableObject {
     /// Testing only: undo the voyage — not landed anywhere, no shimenawa held,
     /// the boat's shimenawa back on deck, no candles lit or stage hotaru, and back on the home island.
     func resetWorldForTesting(for userId: String) {
-        for prefix in [landedIslandsKeyPrefix, shimenawaHeldKeyPrefix, boatShimenawaTakenKeyPrefix,
+        for prefix in [landedIslandsKeyPrefix, shimenawaHeldKeyPrefix, boatShimenawaTakenKeyPrefix, kobuneAwakenedKeyPrefix,
+                       firstBottleSeenKeyPrefix,
                        currentIslandKeyPrefix, litCandlesKeyPrefix, stageHotaruKeyPrefix] {
             userDefaults.removeObject(forKey: prefix + userId)
         }

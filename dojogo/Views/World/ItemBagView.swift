@@ -3,7 +3,7 @@
 //
 // Bottles of hotaru (full ones glowing, the one being filled partly lit),
 // the hotaru count, and keepsakes: the shimenawa (key for landing on a new
-// island) — glowing and tappable while the boat waits at an island's mist.
+// island) — glowing and tappable while the boat waits at an island's dock.
 // In a dark stage, a full bottle is tappable too: an icon-only question
 // (bottle → candle, ✓ ✗) asks whether to light the candle with it.
 // The tegami (letters) lives here too: lit with an unread count when there's
@@ -19,6 +19,9 @@ struct ItemBagView: View {
     var onUseShimenawa: (() -> Void)? = nil
     /// Non-nil in a dark stage that can be lit: a full bottle lights its candle.
     var onUseBottle: (() -> Void)? = nil
+    /// What the bottle lights, shown in the question: a shrine candle, or the kobune.
+    var bottleTarget = "candleSprite"
+    var bottleTargetSize = CGSize(width: 15, height: 35)
     /// Unread letters (announcements + notifications); `hasUnread` covers news without a count.
     var unreadLetters = 0
     var hasUnread = false
@@ -177,17 +180,17 @@ struct ItemBagView: View {
         }
     }
 
-    /// Light the candle with a bottle? Icons only: bottle → candle, ✓ ✗.
+    /// Light the candle (or the kobune's lantern) with a bottle? Icons only: bottle → target, ✓ ✗.
     private var useBottleQuestion: some View {
         HStack(spacing: 18) {
             BottleIcon(fill: 1, glow: true)
             Text("→")
                 .font(.pixelify(size: 20, weight: .bold))
                 .foregroundColor(.white.opacity(0.6))
-            Image("candleSprite")
+            Image(bottleTarget)
                 .interpolation(.none)
                 .resizable()
-                .frame(width: 15, height: 35)
+                .frame(width: bottleTargetSize.width, height: bottleTargetSize.height)
             Spacer()
             Button(action: {
                 askingBottle = false
@@ -233,55 +236,58 @@ struct ItemBagView: View {
     }
 }
 
+/// The mark on the NIMOTSU icon for the first full bottle: a small pulsing hotaru-lime
+/// dot (the red badge stays for letters).
+struct FirstBottleMark: View {
+    var body: some View {
+        TimelineView(.animation) { timeline in
+            let pulse = 0.5 + 0.5 * sin(timeline.date.timeIntervalSinceReferenceDate * 3)
+            ZStack {
+                Circle()
+                    .fill(RadialGradient(colors: [BottleArt.lime.opacity(0.6 * pulse), .clear],
+                                         center: .center, startRadius: 0, endRadius: 11))
+                    .frame(width: 22, height: 22)
+                Circle()
+                    .fill(BottleArt.lime)
+                    .frame(width: 10, height: 10)
+                    .overlay(Circle().stroke(Color.black, lineWidth: 1.5))
+            }
+        }
+        .frame(width: 12, height: 12)
+        .allowsHitTesting(false)
+    }
+}
+
 /// A bottle of hotaru: the bottle with its hotaru lights inside, glowing when full.
 struct BottleIcon: View {
     let fill: Double
     var glow = false
     var strong = false      // pulsing: ready to use
 
+    /// 2 pt per art pixel (17×25 art → 34×50): sharp, and fits a 64 pt slot.
+    static let size = BottleArt.size(pointsPerPixel: 2)
+
     private static let lime = Color(red: 0.85, green: 1.0, blue: 0.25)
 
     var body: some View {
-        ZStack(alignment: .bottom) {
-            if glow {
-                TimelineView(.animation(paused: !strong)) { timeline in
-                    let pulse = strong ? 0.5 + 0.5 * sin(timeline.date.timeIntervalSinceReferenceDate * 4) : 0
-                    Circle()
-                        .fill(RadialGradient(colors: [Self.lime.opacity(0.35 + 0.3 * pulse), .clear],
-                                             center: .center, startRadius: 0, endRadius: 30))
-                        .frame(width: 60, height: 60)
-                }
-                .offset(y: 10)
-            }
-            BottleWithLights(count: Int((max(0, min(1, fill)) * Double(HotaruEconomy.perBottle)).rounded()),
-                             size: CGSize(width: 30, height: 42))
-        }
-        .frame(width: 30, height: 42)
-    }
-}
-
-/// The light the avatar carries: a small glowing pixel over the avatar while
-/// holding hotaru — faint while the bottle fills, pulsing once a bottle is full.
-struct CarriedLightView: View {
-    let hotaruHeld: Int
-
-    var body: some View {
-        if hotaruHeld > 0 {
-            let full = hotaruHeld >= HotaruEconomy.perBottle
-            TimelineView(.animation) { timeline in
-                let t = timeline.date.timeIntervalSinceReferenceDate
-                let pulse = full ? 0.6 + 0.4 * sin(t * 2.6) : 0.45
-                ZStack {
-                    Circle()
-                        .fill(RadialGradient(colors: [Color(red: 0.85, green: 1.0, blue: 0.25).opacity(0.5 * pulse), .clear],
-                                             center: .center, startRadius: 0, endRadius: full ? 12 : 7))
-                        .frame(width: 24, height: 24)
-                    Rectangle()
-                        .fill(Color(red: 0.85, green: 1.0, blue: 0.25).opacity(0.5 + 0.5 * pulse))
-                        .frame(width: 4, height: 4)
+        BottleWithLights(count: Int((max(0, min(1, fill)) * Double(HotaruEconomy.perBottle)).rounded()),
+                         size: Self.size)
+            // The glow is a background so its 60 pt circle never changes the bottle's
+            // layout — full and filling bottles line up the same in their slots.
+            .background {
+                if glow {
+                    TimelineView(.animation(paused: !strong)) { timeline in
+                        let pulse = strong ? 0.5 + 0.5 * sin(timeline.date.timeIntervalSinceReferenceDate * 4) : 0
+                        Circle()
+                            .fill(RadialGradient(colors: [Self.lime.opacity(0.35 + 0.3 * pulse), .clear],
+                                                 center: .center, startRadius: 0, endRadius: 30))
+                            .frame(width: 60, height: 60)
+                    }
+                    // Centered on the glass (the body), not the whole image with the cork
+                    .offset(y: (BottleArt.interior.midY - 0.5) * Self.size.height)
+                    .allowsHitTesting(false)
                 }
             }
-            .allowsHitTesting(false)
-        }
+            .frame(width: Self.size.width, height: Self.size.height)
     }
 }

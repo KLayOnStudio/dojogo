@@ -87,7 +87,7 @@ struct ShrineFocusView: View {
                     .foregroundColor(.white.opacity(0.35 + 0.65 * gateLight))
                     .position(x: layout.gate.x, y: layout.gate.y - Self.gateSize / 2 - 30)
 
-                Image("toriiGate")
+                Image(stage.gateSprite)
                     .interpolation(.none)
                     .resizable()
                     .scaledToFit()
@@ -111,7 +111,7 @@ struct ShrineFocusView: View {
                 }
 
                 if let p = flightPos {
-                    GlowingKeepsake(sprite: "bottleSprite", size: CGSize(width: 21, height: 30), strong: true)
+                    GlowingKeepsake(sprite: "bottleSprite", size: BottleArt.size(pointsPerPixel: 4.0 / 3), strong: true)
                         .position(p)
                         .allowsHitTesting(false)
                 }

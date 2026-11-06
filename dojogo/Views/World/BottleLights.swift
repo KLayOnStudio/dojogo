@@ -9,9 +9,18 @@
 import SwiftUI
 
 enum BottleArt {
-    /// The inside of the glass as a fraction of the bottle image.
-    /// Re-tune when the bottle art changes (placeholder 10×14: x 2…8, y 5…13).
-    static let interior = CGRect(x: 0.2, y: 0.36, width: 0.6, height: 0.57)
+    /// The inside of the glass (the round body below the neck) as a fraction of
+    /// the bottle image. Re-tune when the bottle art changes.
+    /// art/bottleSprite.png 17×25: columns 2…14, rows 6…21.
+    static let interior = CGRect(x: 2.0 / 17, y: 6.0 / 25, width: 13.0 / 17, height: 16.0 / 25)
+
+    /// The art's size in pixels (its 1× size in points).
+    static let pixels: CGSize = UIImage(named: "bottleSprite")?.size ?? CGSize(width: 17, height: 25)
+
+    /// Display size at a whole number of points per art pixel, so it stays sharp.
+    static func size(pointsPerPixel: CGFloat) -> CGSize {
+        CGSize(width: pixels.width * pointsPerPixel, height: pixels.height * pointsPerPixel)
+    }
 
     static let lime = Color(red: 0.85, green: 1.0, blue: 0.25)
 

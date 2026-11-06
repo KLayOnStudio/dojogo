@@ -39,6 +39,15 @@ struct MainMapView: View {
     /// Bumped when the player confirms a bottle in NIMOTSU: the stage close up lights its candle.
     @State private var shrineLightRequest = 0
     @State private var boatShimenawaTaken = false
+    /// A full bottle (spent) lit the kobune's lantern once; after that it sails without one.
+    @State private var kobuneAwakened = false
+    @State private var lanternFlare: CGFloat = 0
+    /// NIMOTSU has been opened since the first full bottle (its mark goes away).
+    @State private var firstBottleSeen = true
+    /// The map's size, for flights started outside the GeometryReader (e.g. from NIMOTSU).
+    @State private var mapSize: CGSize = .zero
+    /// What NIMOTSU's bottles would light right now (shown in the bag's question).
+    private enum BottleUse { case candle, lantern }
     @State private var awaitingLanding = false        // boat offshore at an island not yet landed on
     @State private var ropeProgress: Double = 0       // shimenawa flying to the pier
     @State private var ropeFlying = false
@@ -71,6 +80,9 @@ struct MainMapView: View {
     var body: some View {
         GeometryReader { geometry in
             ZStack {
+                Color.clear
+                    .onAppear { mapSize = geometry.size }
+                    .onChange(of: geometry.size) { _, size in mapSize = size }
                 // World layer: sea, island maps and everything on them, under the camera.
                 // The top bar and navigation below stay fixed on screen.
                 ZStack {
@@ -213,7 +225,6 @@ struct MainMapView: View {
                 let bubbleX = min(max(avatarX, 100), geometry.size.width - 100)
 
                 AvatarView(avatarName: selectedAvatar)
-                    .overlay { CarriedLightView(hotaruHeld: hotaruHeld) }
                     .opacity(currentIsland == .home && !isSailing ? 1 : 0)
                     .scaleEffect(x: avatarFacingRight ? 1 : -1, y: 1)
                     .animation(.easeInOut(duration: 0.15), value: avatarFacingRight)
@@ -260,19 +271,22 @@ struct MainMapView: View {
                         .zIndex(10)
                 }
 
-                // Voyage boat bubble: SET SAIL with a full bottle, otherwise the bottle's fill
+                // Voyage boat bubble. First time: the lantern asks for a full bottle
+                // (bottle → kobune), used from NIMOTSU. Then the shimenawa, then SET SAIL.
                 if showBoatBubble && currentIsland == .home && !isSailing {
                     Color.clear
                         .frame(width: 0, height: 0)
                         .overlay(alignment: .bottom) {
                             BoatBubbleView(
-                                mode: hotaruHeld < HotaruEconomy.perBottle
-                                    ? .needBottle(Double(hotaruHeld % HotaruEconomy.perBottle) / Double(HotaruEconomy.perBottle))
+                                mode: !kobuneAwakened
+                                    ? .lightLantern(hasBottle: hotaruHeld >= HotaruEconomy.perBottle,
+                                                    fill: Double(hotaruHeld % HotaruEconomy.perBottle) / Double(HotaruEconomy.perBottle))
                                     : !boatShimenawaTaken ? .collect : .sail,
                                 onCollect: {
                                     collectBoatShimenawa(from: CGPoint(x: bubbleX, y: avatarY - 70), screen: geometry.size)
                                 },
-                                onSail: setSail
+                                onSail: setSail,
+                                onNudgeBag: nudgeBag
                             )
                             .fixedSize()
                         }
@@ -289,6 +303,7 @@ struct MainMapView: View {
                         fullBottles: hotaruHeld / HotaruEconomy.perBottle,
                         showsBottle: false,
                         showsShimenawa: !boatShimenawaTaken,
+                        flare: lanternFlare,
                         onTap: walkToBoat
                     )
                     .position(x: WorldLayout.homeBoat.x * geometry.size.width,
@@ -444,6 +459,10 @@ struct MainMapView: View {
                         // Nimotsu (item bag): bottles of hotaru, keepsakes, and the tegami (letters)
                         Button(action: {
                             hotaruHeld = LocalStorageService.shared.getHotaruCount(for: hotaruUserId)
+                            if firstBottleMark {
+                                LocalStorageService.shared.markFirstBottleSeen(for: hotaruUserId)
+                                firstBottleSeen = true
+                            }
                             showItemBag = true
                         }) {
                             VStack(spacing: 6) {
@@ -452,7 +471,7 @@ struct MainMapView: View {
                                     .resizable()
                                     .frame(width: 36, height: 36)
                                     .background {
-                                        if landingPromptActive || candlePromptActive {
+                                        if landingPromptActive || candlePromptActive || lanternPromptActive {
                                             Circle()
                                                 .fill(RadialGradient(colors: [Color(red: 0.85, green: 1.0, blue: 0.25).opacity(0.55), .clear],
                                                                      center: .center, startRadius: 0, endRadius: 30))
@@ -460,6 +479,10 @@ struct MainMapView: View {
                                         }
                                     }
                                     .scaleEffect(bagPulse ? 1.3 : 1)
+                                    .overlay(alignment: .topLeading) {
+                                        // The first full bottle is waiting inside
+                                        if firstBottleMark { FirstBottleMark().offset(x: -4, y: -4) }
+                                    }
                                     .overlay(alignment: .topTrailing) {
                                         // Unread letters wait inside the bag
                                         if hasUnreadAnnouncements || unreadNotificationCount > 0 {
@@ -582,7 +605,7 @@ struct MainMapView: View {
         .overlay {
             if let flight = keepsakeFlight {
                 FlyingKeepsakeView(progress: keepsakeProgress, sprite: flight.sprite,
-                                   from: flight.from, to: flight.to, size: CGSize(width: 64, height: 20))
+                                   from: flight.from, to: flight.to, size: flight.size)
             }
         }
         .onChange(of: authViewModel.currentUser?.id) { _ in
@@ -663,7 +686,12 @@ struct MainMapView: View {
                 onUseBottle: candlePromptActive ? {
                     showItemBag = false
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { shrineLightRequest += 1 }
+                } : lanternPromptActive ? {
+                    showItemBag = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { lightLantern() }
                 } : nil,
+                bottleTarget: lanternPromptActive ? "kobuneSprite" : "candleSprite",
+                bottleTargetSize: lanternPromptActive ? CGSize(width: 48, height: 32) : CGSize(width: 15, height: 35),
                 unreadLetters: unreadNotificationCount,
                 hasUnread: hasUnreadAnnouncements || unreadNotificationCount > 0,
                 onOpenTegami: {
@@ -758,24 +786,33 @@ struct MainMapView: View {
             store.markLanded(Island.north.rawValue, for: hotaruUserId)
         }
         landedIslands = store.getLandedIslands(for: hotaruUserId)
+        // Anyone who has already sailed north woke the boat back then
+        if !landedIslands.isEmpty || store.getCurrentIsland(for: hotaruUserId) == Island.north.rawValue {
+            store.awakenKobune(for: hotaruUserId)
+        }
+        kobuneAwakened = store.isKobuneAwakened(for: hotaruUserId)
+        // Players who already used a bottle don't need the first-bottle mark
+        if kobuneAwakened { store.markFirstBottleSeen(for: hotaruUserId) }
+        firstBottleSeen = store.hasSeenFirstBottle(for: hotaruUserId)
         litCandles = store.getLitCandles(for: hotaruUserId)
         stageHotaru = store.getStageHotaru(for: hotaruUserId)
         currentIsland = Island(rawValue: store.getCurrentIsland(for: hotaruUserId)) ?? .home
         awaitingLanding = currentIsland == .north && !landedIslands.contains(Island.north.rawValue)
         portLight = landedIslands.contains(Island.north.rawValue) ? 1 : 0
-        // Waiting at the mist: stay zoomed out over the dark island
-        camera = awaitingLanding ? .northArrival : .at(currentIsland)
+        camera = .at(currentIsland)
     }
 
     #if DEBUG
     /// Testing only (debug builds): back home, the shimenawa back on the boat, the
-    /// north island not landed, and at least a full bottle, so the whole voyage
+    /// north island not landed, the kobune dark again, and two full bottles, so the whole voyage
     /// and landing can be replayed.
     private func resetWorldForTesting() {
         guard !isSailing else { return }
         LocalStorageService.shared.resetWorldForTesting(for: hotaruUserId)
-        if LocalStorageService.shared.getHotaruCount(for: hotaruUserId) < HotaruEconomy.perBottle {
-            LocalStorageService.shared.addHotaru(HotaruEconomy.perBottle, for: hotaruUserId)
+        // Two bottles: one for the kobune's lantern, one for SHORE's candle
+        let held = LocalStorageService.shared.getHotaruCount(for: hotaruUserId)
+        if held < 2 * HotaruEconomy.perBottle {
+            LocalStorageService.shared.addHotaru(2 * HotaruEconomy.perBottle - held, for: hotaruUserId)
         }
         showBoatBubble = false
         loadWorld()
@@ -784,7 +821,8 @@ struct MainMapView: View {
     }
 
     /// Simulator/device testing of the voyage, from launch arguments:
-    ///   -worldDebug  grant a full bottle and take the boat's shimenawa
+    ///   -worldDebug  grant a full bottle, take the boat's shimenawa, light the kobune
+    ///   -autoLantern walk to the dark kobune and light it with a bottle from NIMOTSU
     ///   -autoSail    set sail 2 s after the map appears
     ///   -autoLand    tie the shimenawa as soon as the boat stops at the mist
     ///   -autoReturn  (with -autoLand) sail home again 4 s after landing
@@ -808,7 +846,14 @@ struct MainMapView: View {
                 store.addHotaru(HotaruEconomy.perBottle, for: hotaruUserId)
             }
             store.takeBoatShimenawa(for: hotaruUserId)
+            // The lantern is lit already, unless -autoLantern is here to show it
+            if !args.contains("-autoLantern") { store.awakenKobune(for: hotaruUserId) }
             loadWorld()
+        }
+        if args.contains("-autoLantern") {
+            // Walk to the dark kobune, then light its lantern as if confirmed in NIMOTSU
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { walkToBoat() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) { lightLantern() }
         }
         if args.contains("-autoSail") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { setSail() }
@@ -886,8 +931,9 @@ struct MainMapView: View {
         return true
     }
 
-    /// Tie the shimenawa at the pier: the port lights up (and stays lit), the mist
-    /// clears, then the boat comes in as the camera moves in until the island fills the screen.
+    /// Hang the shimenawa between the two rocks at the dock: the mist there clears,
+    /// a small pool of light opens around the port (the rest of the island stays
+    /// dark), and the avatar steps off the boat onto the dock.
     private func useShimenawa() {
         guard awaitingLanding else { return }
         // Saved before the animation plays, so leaving mid-flight can't lose the landing
@@ -908,20 +954,58 @@ struct MainMapView: View {
             }
             withAnimation(.easeOut(duration: 1.2)) { portLight = 1 }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) {
-                withAnimation(.easeInOut(duration: 1.4)) {
-                    awaitingLanding = false
-                    camera = .north
-                }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) { isLanding = false }
+                // Step ashore
+                withAnimation(.easeInOut(duration: 0.6)) { awaitingLanding = false }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { isLanding = false }
             }
         }
     }
 
-    /// The lantern catches — and the shimenawa on deck starts to glow — when the
-    /// avatar reaches the boat carrying a full bottle.
+    /// Once its lantern has been lit with a bottle, the kobune glows (and the
+    /// shimenawa on deck with it) whenever the avatar is at the boat.
     private var boatLit: Bool {
-        currentIsland == .home && avatarPosition == WorldLayout.homeDock
-            && hotaruHeld >= HotaruEconomy.perBottle
+        currentIsland == .home && avatarPosition == WorldLayout.homeDock && kobuneAwakened
+    }
+
+    /// The first full bottle ever: a lime mark on NIMOTSU until the bag is opened.
+    private var firstBottleMark: Bool {
+        !firstBottleSeen && hotaruHeld >= HotaruEconomy.perBottle
+    }
+
+    /// At the dark kobune with a full bottle: NIMOTSU glows, and its bottles can light the lantern.
+    private var lanternPromptActive: Bool {
+        currentIsland == .home && !isSailing && !kobuneAwakened
+            && avatarPosition == WorldLayout.homeDock && hotaruHeld >= HotaruEconomy.perBottle
+    }
+
+    /// A bottle leaves the NIMOTSU icon, slides to the kobune's lantern and lights it
+    /// (the bottle is spent). The boat wakes for good; the shimenawa on deck starts to glow.
+    private func lightLantern() {
+        guard lanternPromptActive, mapSize != .zero else { return }
+        guard LocalStorageService.shared.lightKobuneLantern(for: hotaruUserId) else {
+            UINotificationFeedbackGenerator().notificationOccurred(.error)
+            return
+        }
+        hotaruHeld = LocalStorageService.shared.getHotaruCount(for: hotaruUserId)
+        let navItems: CGFloat = authViewModel.isGuest ? 1 : 5
+        let bag = CGPoint(x: mapSize.width / navItems / 2, y: mapSize.height - 40)
+        let boat = CGPoint(x: WorldLayout.homeBoat.x * mapSize.width, y: WorldLayout.homeBoat.y * mapSize.height)
+        let l = KobuneArt.offset(ofPixel: KobuneArt.lantern)
+        let lantern = CGPoint(x: boat.x + l.width, y: boat.y + l.height)
+
+        keepsakeProgress = 0
+        keepsakeFlight = KeepsakeFlight(sprite: "bottleSprite", from: bag, to: lantern, size: BottleIcon.size)
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        withAnimation(.easeInOut(duration: 0.9)) { keepsakeProgress = 1 }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) {
+            keepsakeFlight = nil
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            lanternFlare = 1
+            withAnimation(.easeOut(duration: 0.3)) { kobuneAwakened = true }
+            withAnimation(.easeOut(duration: 1.2)) { lanternFlare = 0 }
+            // The bubble moves on to the shimenawa (or SET SAIL)
+            withAnimation(.easeInOut(duration: 0.15)) { showBoatBubble = true }
+        }
     }
 
     /// Walk the avatar to the boat; on arrival the lantern lights (with a full
@@ -940,9 +1024,10 @@ struct MainMapView: View {
 
     /// The voyage, in legs. Northbound: the boat rounds the shore to the top center of
     /// the screen, the camera zooms out, then the boat sails slowly north while the
-    /// screen pans with it, ending near the north island's south port. An island
-    /// not yet landed on stops there, at its mist; one already landed on glides
-    /// in to the pier as the camera zooms in. Homebound runs the same way in reverse.
+    /// screen pans with it, ending near the north island's south port, then glides
+    /// in to the dock as the camera zooms in. An island not yet landed on waits
+    /// there, dark, until a shimenawa is hung between the dock's rocks.
+    /// Homebound runs the same way in reverse.
     private func setSail() {
         guard !isSailing else { return }
         let from = currentIsland
@@ -959,7 +1044,7 @@ struct MainMapView: View {
         let bottom = WorldLayout.northSailBottom
         let scale = WorldCamera.voyageScale
 
-        sailBoat = from == .home ? homeBoat : (awaitingLanding ? offshore : northPier)
+        sailBoat = from == .home ? homeBoat : northPier
         sailClock = 0
         isSailing = true
 
@@ -975,11 +1060,9 @@ struct MainMapView: View {
                 let wide = WorldCamera.pinning(top, atScreenY: 0.24, scale: scale)
                 await sailLeg(4.0, boat: { SailingBoatView.curve(top, CGPoint(x: 0.6, y: -0.2), offshore, $0) },
                               camera: { t, _ in wide.interpolated(to: .northArrival, t) })
-                // Already landed: glide in to the pier as the island fills the screen
-                if !needsLanding {
-                    await sailLeg(1.4, boat: { SailingBoatView.curve(offshore, CGPoint(x: 0.66, y: offshore.y), northPier, $0) },
-                                  camera: { t, _ in WorldCamera.northArrival.interpolated(to: .north, t) })
-                }
+                // Glide in to the dock as the island fills the screen
+                await sailLeg(1.4, boat: { SailingBoatView.curve(offshore, CGPoint(x: 0.66, y: offshore.y), northPier, $0) },
+                              camera: { t, _ in WorldCamera.northArrival.interpolated(to: .north, t) })
             } else {
                 // Mirror image: pull out below the pier, zoom out, sail south, round into home
                 let start = sailBoat, startCam = camera
@@ -1003,7 +1086,7 @@ struct MainMapView: View {
             isSailing = false
 
             if needsLanding {
-                // Stopped at the mist: the bag holds the way in (or shows it's missing)
+                // Docked but not landed: the bag holds the way in (or shows it's missing)
                 UIImpactFeedbackGenerator(style: .soft).impactOccurred()
                 if shimenawaHeld > 0 {
                     withAnimation(.spring(response: 0.25, dampingFraction: 0.5)) { bagPulse = true }
@@ -1041,10 +1124,10 @@ struct MainMapView: View {
 
     @ViewBuilder
     private func northIslandContent(size: CGSize) -> some View {
-        let pier = CGPoint(x: WorldLayout.northShimenawa.x * size.width, y: WorldLayout.northShimenawa.y * size.height)
-        let offshore = CGPoint(x: WorldLayout.northOffshore.x * size.width, y: WorldLayout.northOffshore.y * size.height)
+        let rocks = CGPoint(x: WorldLayout.northDockRocks.x * size.width, y: WorldLayout.northDockRocks.y * size.height)
+        let ropeMid = CGPoint(x: rocks.x + DockRocksArt.ropeOffset.width, y: rocks.y + DockRocksArt.ropeOffset.height)
+        let landed = landedIslands.contains(Island.north.rawValue)
         let moored = CGPoint(x: WorldLayout.northBoat.x * size.width, y: WorldLayout.northBoat.y * size.height)
-        let boatAt = awaitingLanding ? offshore : moored
 
         ZStack {
             // Gates are drawn above the fog, so only show the ones in light: SHORE once the
@@ -1072,34 +1155,40 @@ struct MainMapView: View {
                     .allowsHitTesting(inLight && portLight > 0)
             }
 
-            // Shimenawa tied over the pier: this island is open to you
-            if landedIslands.contains(Island.north.rawValue) {
-                Image("shimenawaSprite")
+            // The two rocks at the dock; once the shimenawa hangs between them,
+            // this island is open to you. Dim in the dark until the port is lit.
+            ZStack {
+                Image("dockRocks")
                     .interpolation(.none)
                     .resizable()
-                    .frame(width: 96, height: 30)
-                    .position(pier)
-                    .transition(.scale.combined(with: .opacity))
+                if landed {
+                    Image("dockRocksShimenawa")
+                        .interpolation(.none)
+                        .resizable()
+                        .transition(.opacity)
+                }
             }
+            .frame(width: DockRocksArt.size.width, height: DockRocksArt.size.height)
+            .brightness(-0.3 * (1 - Double(portLight)))
+            .position(rocks)
 
-            // Mist the boat can't pass without a shimenawa
+            // Mist across the dock: you can't step ashore until the shimenawa is hung
             if awaitingLanding {
                 MistBarrierView()
-                    .frame(width: size.width, height: size.height * 0.07)
-                    .position(x: size.width / 2, y: WorldLayout.northMistY * size.height)
+                    .frame(width: size.width * 0.7, height: size.height * 0.07)
+                    .position(ropeMid)
                     .transition(.opacity)
             }
 
             if ropeFlying {
                 FlyingKeepsakeView(progress: ropeProgress, sprite: "shimenawaSprite",
-                                   from: offshore, to: pier, size: CGSize(width: 96, height: 30))
+                                   from: moored, to: ropeMid, size: CGSize(width: 64, height: 20))
             }
 
             if currentIsland == .north && !isSailing {
                 if !awaitingLanding {
                     AvatarView(avatarName: selectedAvatar)
-                        .overlay { CarriedLightView(hotaruHeld: hotaruHeld) }
-                        // Standing on the dock, at the land end of the pier
+                            // Standing on the dock, at the land end of the pier
                         .position(x: WorldLayout.northDockStand.x * size.width,
                                   y: WorldLayout.northDockStand.y * size.height)
                         .transition(.opacity)
@@ -1107,22 +1196,13 @@ struct MainMapView: View {
 
                 VoyageBoatView(ready: showBoatBubble || awaitingLanding, bottleFill: 0, fullBottles: 0,
                                flipped: true, showsBottle: false,
+                               rider: awaitingLanding ? selectedAvatar : nil,   // still aboard until landed
                                onTap: { withAnimation(.easeInOut(duration: 0.15)) { showBoatBubble.toggle() } })
-                    .overlay {
-                        // Still aboard while waiting offshore
-                        if awaitingLanding {
-                            AvatarView(avatarName: selectedAvatar)
-                                .scaleEffect(x: -0.55, y: 0.55)
-                                .offset(y: -22)
-                                .allowsHitTesting(false)
-                                .transition(.opacity)
-                        }
-                    }
-                    .position(boatAt)
+                    .position(moored)
 
-                // Offshore: use the shimenawa to land (or see it's missing). Docked: sail home.
+                // Not landed yet: hang the shimenawa (or see it's missing). Landed: sail home.
                 if (awaitingLanding || showBoatBubble) && !isLanding {
-                    let anchor = awaitingLanding ? CGPoint(x: offshore.x, y: offshore.y - 30)
+                    let anchor = awaitingLanding ? CGPoint(x: moored.x, y: moored.y - 34)
                                                  : CGPoint(x: moored.x + 34, y: moored.y - 82)
                     Color.clear
                         .frame(width: 0, height: 0)
@@ -1263,14 +1343,16 @@ struct CampaignIconView: View {
 
 /// Speech bubble at the voyage boat. No words except SET SAIL:
 ///   .collect     — the shimenawa on deck, glowing: tap to take it into NIMOTSU
-///   .needBottle  — the bottle and its fill: what's still missing to sail
+///   .lightLantern — first time only: full bottle → kobune. Holding one, it glows
+///                  and a tap points to NIMOTSU; without, it's dim with its lights
+///                  so far, and a tap shakes it and says how to fill one
 ///   .sail        — SET SAIL
 ///   .land        — offshore: the shimenawa pulsing (tap to land), or its empty
 ///                  outline when you have none (tap shakes), with sail-back
 struct BoatBubbleView: View {
     enum Mode {
         case collect
-        case needBottle(Double)
+        case lightLantern(hasBottle: Bool, fill: Double)
         case sail
         case land(hasShimenawa: Bool)
     }
@@ -1279,8 +1361,10 @@ struct BoatBubbleView: View {
     var onCollect: () -> Void = {}
     var onSail: () -> Void = {}
     var onLand: () -> Void = {}
+    var onNudgeBag: () -> Void = {}
 
     @State private var shake: CGFloat = 0
+    @State private var hint: String?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -1306,8 +1390,34 @@ struct BoatBubbleView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-        case .needBottle(let fill):
-            BottleGauge(fill: fill, fullBottles: 0)
+        case .lightLantern(let hasBottle, let fill):
+            Button(action: {
+                if hasBottle { onNudgeBag() } else { missingBottle() }
+            }) {
+                VStack(spacing: 8) {
+                    HStack(spacing: 12) {
+                        BottleIcon(fill: hasBottle ? 1 : fill, glow: hasBottle, strong: hasBottle)
+                            .opacity(hasBottle ? 1 : 0.5)
+                            .offset(x: shake)
+                        Text("→")
+                            .font(.pixelify(size: 18, weight: .bold))
+                            .foregroundColor(.white.opacity(0.5))
+                        Image("kobuneSprite")
+                            .interpolation(.none)
+                            .resizable()
+                            .frame(width: 48, height: 32)
+                    }
+                    if let hint {
+                        Text(hint)
+                            .font(.pixelify(size: 11, weight: .regular))
+                            .foregroundColor(.white.opacity(0.65))
+                            .fixedSize()
+                            .transition(.opacity)
+                    }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
         case .sail:
             sailButton
         case .land(let has):
@@ -1351,6 +1461,11 @@ struct BoatBubbleView: View {
         }
     }
 
+    private func missingBottle() {
+        missing()
+        withAnimation(.easeOut(duration: 0.3)) { hint = "Train to fill a bottle of hotaru." }
+    }
+
     private func missing() {
         UINotificationFeedbackGenerator().notificationOccurred(.error)
         withAnimation(.spring(response: 0.15, dampingFraction: 0.2)) { shake = 8 }
@@ -1365,6 +1480,7 @@ struct KeepsakeFlight {
     let sprite: String
     let from: CGPoint
     let to: CGPoint
+    var size = CGSize(width: 64, height: 20)
 }
 
 struct FreePracticeBubbleView: View {

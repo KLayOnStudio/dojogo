@@ -21,16 +21,18 @@ enum WorldLayout {
 
     /// Where the voyage boat waits, in each island's own coordinates.
     static let homeBoat = CGPoint(x: 0.13, y: 0.22)
-    static let northBoat = CGPoint(x: 0.68, y: 0.70)       // moored beside the pier
-    /// Where the boat waits outside the mist until a shimenawa lets it land.
+    static let northBoat = CGPoint(x: 0.68, y: 0.70)       // moored at the dock
+    /// Off the south port, where the long voyage leg ends before gliding in to the dock.
     static let northOffshore = CGPoint(x: 0.62, y: 0.84)
-    /// The mist band between the offshore spot and the pier (north island coordinates).
+    /// Where the lit sea route north ends (north island coordinates); the island
+    /// past it stays dark until a shimenawa is hung at the dock.
     static let northMistY: CGFloat = 0.77
     /// Where the avatar stands to board at home (avatar draws +30 pt to the right of this).
     static let homeDock = CGPoint(x: 0.16, y: 0.24)
 
-    /// Shimenawa hangs over the pier once you've landed (north island coordinates).
-    static let northShimenawa = CGPoint(x: 0.533, y: 0.64)
+    /// The two rocks at the dock (art/dockRocks.png): hanging the shimenawa between
+    /// them is what lets you land. Center of the art, in north island coordinates.
+    static let northDockRocks = CGPoint(x: 0.52, y: 0.645)
     /// Where the avatar stands once landed: on the dock at the land end of the pier
     /// (north island coordinates, avatar center).
     static let northDockStand = CGPoint(x: 0.56, y: 0.56)
@@ -63,6 +65,10 @@ enum HotaruEconomy {
 }
 
 extension Stage {
+    /// The torii art: the north island's gates are weathered white (the home
+    /// island keeps its original orange ones).
+    var gateSprite: String { Stage.northIslandStages.contains(self) ? "toriiGateNorth" : "toriiGate" }
+
     /// A north island stage is open once all its candles are lit.
     func isLit(litCandles: [Int: Int]) -> Bool {
         (litCandles[id] ?? 0) >= candlesRequired

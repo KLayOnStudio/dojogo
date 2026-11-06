@@ -32,7 +32,7 @@ struct StageNodeView: View {
         VStack(spacing: 6) {
             ZStack {
                 // Base: faded gate (transparent look when locked/in-progress)
-                Image("toriiGate")
+                Image(stage.gateSprite)
                     .interpolation(.none)
                     .resizable()
                     .scaledToFit()
@@ -43,7 +43,7 @@ struct StageNodeView: View {
 
                 // Overlay: full-color gate filled from bottom by progress
                 if isUnlocked && rawProgress > 0 {
-                    Image("toriiGate")
+                    Image(stage.gateSprite)
                         .interpolation(.none)
                         .resizable()
                         .scaledToFit()
