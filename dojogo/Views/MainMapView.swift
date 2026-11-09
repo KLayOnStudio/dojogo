@@ -469,7 +469,7 @@ struct MainMapView: View {
                                 Image("furoshikiSprite")
                                     .interpolation(.none)
                                     .resizable()
-                                    .frame(width: 36, height: 36)
+                                    .frame(width: 32, height: 32)   // 32×32 art at 1 pt per px: sharp
                                     .background {
                                         if landingPromptActive || candlePromptActive || lanternPromptActive {
                                             Circle()

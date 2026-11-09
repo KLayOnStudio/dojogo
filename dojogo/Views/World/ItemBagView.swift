@@ -48,7 +48,7 @@ struct ItemBagView: View {
                     Image("furoshikiSprite")
                         .interpolation(.none)
                         .resizable()
-                        .frame(width: 28, height: 28)
+                        .frame(width: 32, height: 32)   // 32×32 art at 1 pt per px: sharp
                     Text("NIMOTSU")
                         .font(.pixelifyHeadline)
                         .foregroundColor(.white)
