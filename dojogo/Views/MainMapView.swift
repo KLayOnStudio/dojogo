@@ -1182,7 +1182,7 @@ struct MainMapView: View {
 
             if ropeFlying {
                 FlyingKeepsakeView(progress: ropeProgress, sprite: "shimenawaSprite",
-                                   from: moored, to: ropeMid, size: CGSize(width: 64, height: 20))
+                                   from: moored, to: ropeMid, size: ItemArt.slotSize)
             }
 
             if currentIsland == .north && !isSailing {
@@ -1385,7 +1385,7 @@ struct BoatBubbleView: View {
         switch mode {
         case .collect:
             Button(action: onCollect) {
-                GlowingKeepsake(sprite: "shimenawaSprite", size: CGSize(width: 72, height: 22))
+                GlowingKeepsake(sprite: "shimenawaSprite", size: ItemArt.slotSize)
                     .frame(width: 110, height: 44)
                     .contentShape(Rectangle())
             }
@@ -1424,7 +1424,7 @@ struct BoatBubbleView: View {
             VStack(spacing: 10) {
                 if has {
                     Button(action: onLand) {
-                        GlowingKeepsake(sprite: "shimenawaSprite", size: CGSize(width: 72, height: 22), strong: true)
+                        GlowingKeepsake(sprite: "shimenawaSprite", size: ItemArt.slotSize, strong: true)
                             .frame(width: 110, height: 44)
                             .contentShape(Rectangle())
                     }
@@ -1435,7 +1435,7 @@ struct BoatBubbleView: View {
                         Image("shimenawaSprite")
                             .interpolation(.none)
                             .resizable()
-                            .frame(width: 72, height: 22)
+                            .frame(width: ItemArt.slotSize.width, height: ItemArt.slotSize.height)
                             .colorMultiply(.black)
                             .opacity(0.5)
                             .overlay(Rectangle().stroke(Color.white.opacity(0.35), style: StrokeStyle(lineWidth: 1, dash: [3, 3])))
@@ -1480,7 +1480,7 @@ struct KeepsakeFlight {
     let sprite: String
     let from: CGPoint
     let to: CGPoint
-    var size = CGSize(width: 64, height: 20)
+    var size = ItemArt.slotSize
 }
 
 struct FreePracticeBubbleView: View {

@@ -222,7 +222,7 @@ struct VoyageBoatView: View {
                     }
                     .offset(y: bob)
                     if showsShimenawa {
-                        GlowingKeepsake(sprite: "shimenawaSprite", size: CGSize(width: 26, height: 8), glowing: ready)
+                        GlowingKeepsake(sprite: "shimenawaSprite", size: ItemArt.onDeckSize, glowing: ready)
                             .offset(x: flipped ? 6 : -6, y: 4)
                     }
                 }
@@ -306,6 +306,16 @@ struct SailingBoatView: View {
     }
 }
 
+/// Items carried in NIMOTSU (shimenawa, omamori, …) are drawn on a 32×32 canvas.
+/// Shown at 4/3 pt per pixel — the same pixel size as the avatar and kobune, and
+/// whole screen pixels on 3× displays, so they stay sharp.
+enum ItemArt {
+    /// In the bag, in speech bubbles, and in flight: 32 px × 4/3 ≈ 43 pt.
+    static let slotSize = CGSize(width: 128.0 / 3, height: 128.0 / 3)
+    /// Lying on the kobune's deck, small beside the rider: 32 px × 2/3 ≈ 21 pt.
+    static let onDeckSize = CGSize(width: 64.0 / 3, height: 64.0 / 3)
+}
+
 /// A collectible on the map: its sprite with a soft pulsing glow (or plain, unlit).
 struct GlowingKeepsake: View {
     let sprite: String
@@ -322,7 +332,9 @@ struct GlowingKeepsake: View {
                     Ellipse()
                         .fill(RadialGradient(colors: [Color(red: 1, green: 0.85, blue: 0.5).opacity((strong ? 0.45 : 0.3) + 0.3 * pulse), .clear],
                                              center: .center, startRadius: 0, endRadius: max(size.width, size.height)))
-                        .frame(width: size.width * 2.2, height: max(size.height * 3, size.width))
+                        // Round for square items (32×32 NIMOTSU art); otherwise as before
+                        .frame(width: size.width * 2.2,
+                               height: size.width == size.height ? size.width * 2.2 : max(size.height * 3, size.width))
                 }
                 Image(sprite)
                     .interpolation(.none)

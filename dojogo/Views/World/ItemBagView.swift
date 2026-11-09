@@ -81,7 +81,7 @@ struct ItemBagView: View {
                     slot {
                         if shimenawaHeld > 0 {
                             Button(action: { onUseShimenawa?() }) {
-                                GlowingKeepsake(sprite: "shimenawaSprite", size: CGSize(width: 56, height: 18),
+                                GlowingKeepsake(sprite: "shimenawaSprite", size: ItemArt.slotSize,
                                                 strong: onUseShimenawa != nil)
                                     .frame(width: 72, height: 64)
                                     .contentShape(Rectangle())
