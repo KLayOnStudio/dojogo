@@ -372,19 +372,20 @@ struct FlyingKeepsakeView: View, Animatable {
 }
 
 /// The dock's two rocks: art/dockRocks.png, and art/dockRocksShimenawa.png (same
-/// 80×24 canvas) once the shimenawa hangs between them. Shown at the kobune's
-/// pixel size (4/3 pt per art pixel).
+/// 80×24 canvas) once the shimenawa hangs between them. Shown at 2 pt per art
+/// pixel (50% larger than the kobune's 4/3; whole screen pixels, so still sharp).
 enum DockRocksArt {
     static let pixels = CGSize(width: 80, height: 24)
-    static let size = CGSize(width: pixels.width * KobuneArt.pointsPerPixel,
-                             height: pixels.height * KobuneArt.pointsPerPixel)
+    static let pointsPerPixel: CGFloat = 2
+    static let size = CGSize(width: pixels.width * pointsPerPixel,
+                             height: pixels.height * pointsPerPixel)
     /// Middle of the hung rope, in art pixels: where the flying shimenawa lands.
     static let ropeMid = CGPoint(x: 45, y: 11)
 
     /// Offset in points from the art's center to `ropeMid`.
     static var ropeOffset: CGSize {
-        CGSize(width: (ropeMid.x - pixels.width / 2) * KobuneArt.pointsPerPixel,
-               height: (ropeMid.y - pixels.height / 2) * KobuneArt.pointsPerPixel)
+        CGSize(width: (ropeMid.x - pixels.width / 2) * pointsPerPixel,
+               height: (ropeMid.y - pixels.height / 2) * pointsPerPixel)
     }
 }
 
