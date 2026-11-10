@@ -44,7 +44,9 @@ enum AvatarCatalog {
     static func items(for slot: AvatarSlot) -> [AvatarItem] {
         switch slot {
         case .skin:
-            return [0xF2DDC8, 0xE8C09A, 0xC99168, 0x8D5A3B, 0x5C3A26].enumerated().map {
+            // Human tones (codes 0–4), then non-human: mint, light purple, light blue (5–7)
+            return [0xF2DDC8, 0xE8C09A, 0xC99168, 0x8D5A3B, 0x5C3A26,
+                    0xBDEBD2, 0xD6C6F2, 0xC2DEF7].enumerated().map {
                 AvatarItem(code: $0.offset, sprite: "avatarBody", tint: rgb($0.element))
             }
         case .eyes:
