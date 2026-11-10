@@ -1,26 +1,9 @@
 {
-  "images": [
-    {
-      "filename": "avatarHair2@1x.png",
-      "idiom": "universal",
-      "scale": "1x"
-    },
-    {
-      "filename": "avatarHair2@2x.png",
-      "idiom": "universal",
-      "scale": "2x"
-    },
-    {
-      "filename": "avatarHair2@3x.png",
-      "idiom": "universal",
-      "scale": "3x"
-    }
+  "images" : [
+    { "filename" : "avatarHair2@1x.png", "idiom" : "universal", "scale" : "1x" },
+    { "filename" : "avatarHair2@2x.png", "idiom" : "universal", "scale" : "2x" },
+    { "filename" : "avatarHair2@3x.png", "idiom" : "universal", "scale" : "3x" }
   ],
-  "info": {
-    "author": "xcode",
-    "version": 1
-  },
-  "properties": {
-    "preserves-vector-representation": false
-  }
+  "info" : { "author" : "xcode", "version" : 1 },
+  "properties" : { "preserves-vector-representation" : false }
 }
