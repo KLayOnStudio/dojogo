@@ -122,7 +122,8 @@ struct MainMapView: View {
                 // Uncharted waters stay dark, the north island included until its port is lit.
                 // The layer is 4×5 screens centered on the home map and lifted half a screen,
                 // so its top-left is world (-1.5, -2.5).
-                WorldFogView(screen: geometry.size, origin: CGPoint(x: -1.5, y: -2.5), portLight: portLight)
+                WorldFogView(screen: geometry.size, origin: CGPoint(x: -1.5, y: -2.5), portLight: portLight,
+                             boatLight: boatLightPoint)
                     .frame(width: geometry.size.width * 4, height: geometry.size.height * 5)
                     .offset(y: -geometry.size.height / 2)
 
@@ -879,6 +880,17 @@ struct MainMapView: View {
         }
     }
     #endif
+
+    /// Where the kobune's lantern lights the fog: the sailing boat, or the boat
+    /// waiting at the north dock for the shimenawa (the port isn't lit yet).
+    /// Moored at a lit island, the island's own light is enough.
+    private var boatLightPoint: CGPoint? {
+        if isSailing { return sailBoat }
+        if currentIsland == .north && awaitingLanding {
+            return WorldLayout.world(WorldLayout.northBoat, on: .north)
+        }
+        return nil
+    }
 
     /// Offshore at an island with a shimenawa in the bag: the bag and bubble invite using it.
     private var landingPromptActive: Bool {

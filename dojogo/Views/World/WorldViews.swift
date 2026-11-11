@@ -73,13 +73,15 @@ struct WorldOceanView: View {
 }
 
 /// Darkness over uncharted waters, the north island included. Lit: the home
-/// island, the route north up to the mist off the north island's south port,
-/// and — once a shimenawa is tied — a pool of light around that port.
+/// island; the kobune's lantern, a pool of light that travels with the boat
+/// (`boatLight`, a world point, or nil when the boat is moored at a lit island);
+/// and — once a shimenawa is tied — a pool of light around the north port.
 /// `portLight` 0 → 1 opens the port's light (animatable); it stays lit after.
 struct WorldFogView: View, Animatable {
     let screen: CGSize
     let origin: CGPoint   // world point (screen units) at this view's top-left
     var portLight: CGFloat
+    var boatLight: CGPoint? = nil
 
     var animatableData: CGFloat {
         get { portLight }
@@ -98,6 +100,17 @@ struct WorldFogView: View, Animatable {
                     ctx.fill(Path(roundedRect: lit.insetBy(dx: -grow, dy: -grow), cornerRadius: grow + 20),
                              with: .color(.black.opacity(i == 0 ? 1 : 0.18)))
                 }
+            }
+
+            if let boat = boatLight {
+                // The kobune's lantern: a soft circle of light around the boat
+                let c = CGPoint(x: (boat.x - origin.x) * screen.width, y: (boat.y - origin.y) * screen.height)
+                let r = 0.32 * screen.width
+                ctx.fill(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r)),
+                         with: .radialGradient(Gradient(stops: [.init(color: .black, location: 0),
+                                                                .init(color: .black, location: 0.35),
+                                                                .init(color: .black.opacity(0), location: 1)]),
+                                               center: c, startRadius: 0, endRadius: r))
             }
 
             guard portLight > 0 else { return }
@@ -122,11 +135,9 @@ struct WorldFogView: View, Animatable {
             CGRect(x: (x - origin.x) * screen.width, y: (y - origin.y) * screen.height,
                    width: w * screen.width, height: h * screen.height)
         }
-        // The route reaches up to the mist below the north island's pier
-        let mist = WorldLayout.northMistY + WorldLayout.northIslandOffsetY
+        // The open sea between islands stays dark; the boat's lantern lights its way
         return [
             rect(0, 0, 1, 1),                                     // home island
-            rect(0.05, mist, 0.9, 0.25 - mist),                   // route north, to the mist
         ]
     }
 }
