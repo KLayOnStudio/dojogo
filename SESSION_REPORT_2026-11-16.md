@@ -96,12 +96,34 @@ All of it is committed locally on `hotaru-swing-minigame`. It is **not pushed**.
 
 ---
 
+## 6. Two-Sensor Tests (later the same day)
+
+| Recording | Setup | Result |
+|---|---|---|
+| `140312` | One sensor in each hand | Not rigid (rotations only half matched), so alignment is meaningless. ~5 s pause |
+| `141501` | Taped together, gentle swings | Rigid (7%). Per swing the offset was −2.0 ms ±0.9 ms. A 9 s pause |
+| `144331` | Taped, 1 min random twists | No pauses, 199.9/s each. −3.8 ms, **drift +25–30 ppm**, scatter **±0.8 ms** |
+| `150309` | Same, IMU measuring at **1600 Hz** (OSR4) | 80 s, 200/s, rigid 3%. −2.5 ms, drift +11–14 ppm, scatter **±0.3 ms** (max ~1 ms) |
+
+**Findings:**
+- **The pauses** came from the phone's screen locking about 26 s after REC, which paused the app. The test screen now keeps the screen awake (`fe1a411`).
+- **The ±0.8 ms scatter** came from the IMU sampling at 200 Hz on its own clock while the board read the latest value at 200 Hz on another, so values were up to 5 ms old. Measuring at 1600 Hz and reading at 200 Hz cut the scatter to ±0.3 ms (`7958d36`).
+- **Drift differs between runs** (11–30 ppm), so the alignment must keep updating.
+- **Matching method:**
+  - |ω| and 3-axis matching agree.
+  - The rate of change of |ω| was too noisy without smoothing.
+  - Random motion works as well as swings, as long as it rotates.
+- **Analysis script:** `tools/sensor_analysis/windows.py <csv>`.
+- **Possible improvement:** the BMI160 FIFO would give exact sample times and remove the board's loop jitter.
+
 ## Next
 
-1. **Upload the batched sketch to the tsuka board** (`SENSOR_ROLE "tsuka"`).
-2. **Connect both sensors.** Each should show 8 samples, ~200/s and 0 missing.
-3. **Record both together** (about 10 swings) into `firmware/test_data/`.
-4. **Claude:** analyse the two-sensor delivery, then try the cross-correlation alignment offline on the Mac. Measure the per-swing offset consistency and the drift.
+1. **Build the alignment into the app:**
+   - window cross-correlation of |ω|
+   - a running line fit for offset + drift
+   - the tsuka resampled onto the tsuba's timeline
+   - a loose-mount check
+2. **Mount both sensors on a real shinai** and record real suburi.
 5. **Later:**
    - build the alignment into the app
    - retune swing/strike detection on sensor data
