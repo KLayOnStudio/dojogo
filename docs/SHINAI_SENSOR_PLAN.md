@@ -21,6 +21,21 @@ Let DojoGo use an IMU mounted on the shinai instead of the phone's own sensors. 
 | Rate | **200 Hz** to start; 400 Hz is possible if the strike peak needs more detail. |
 | Mounting | The main IMU should be rigid with the **shaft** (just behind the tsuba), not only on the tsuba, which can twist and rattle on the tsuba-dome. Attachment method is TBD. |
 
+## 2b. Current test setup (Nov 16, 2026)
+
+- **Two controllers, one BMI160 each,** running the KendoIMU test sketch (26-byte packets, ±2 g for now).
+- **The role comes from the advertised name:**
+  - **`KendoIMU` = TSUBA, the main sensor.** It's required for sensor sessions, and swing/strike detection runs on it.
+  - **`KendoIMU_tsuka` = TSUKA, optional.** It adds detail for trajectory reconstruction.
+- **One or two sensors:** the app decides from what's connected when the session starts (`sessionRoles`). If the tsuka drops mid-session, the session continues on the tsuba.
+- **A name containing `16g`** tells the app the sketch runs ±16 g.
+- **Raw recording:** both streams are saved as CSV to `Documents/sensor_recordings/`:
+  - columns: role, device µs, phone arrival ns, raw counts, BMI160 sensor time, temperature
+  - shared from the sensor test screen
+- **Not built yet:**
+  - aligning the two clocks (gyro matching)
+  - the two-sensor shinai model
+
 ## 3. Architecture
 
 ```
