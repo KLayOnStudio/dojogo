@@ -146,9 +146,14 @@ bool setupBMI160() {
   writeRegister(REG_CMD, CMD_GYR_NORMAL);   // gyroscope on
   delay(100);
 
-  writeRegister(REG_ACC_CONF, 0x29);        // 200 Hz, normal filter
+  // The IMU measures at 1600 Hz on its own clock; we read the latest value at
+  // 200 Hz. A fast internal rate means each value is at most ~0.6 ms old when
+  // read (at 200 Hz it could be up to 5 ms old, which blurred the two-sensor
+  // timing by ~±0.8 ms). OSR4 = the IMU averages 4 measurements: less noise and
+  // a ~160 Hz (accel) / ~70 Hz (gyro) low-pass, so reading at 200 Hz doesn't alias.
+  writeRegister(REG_ACC_CONF, 0x0C);        // accel: 1600 Hz, OSR4 filter
   writeRegister(REG_ACC_RANGE, ACCEL_RANGE);
-  writeRegister(REG_GYR_CONF, 0x29);        // 200 Hz, normal filter
+  writeRegister(REG_GYR_CONF, 0x0C);        // gyro: 1600 Hz, OSR4 filter
   writeRegister(REG_GYR_RANGE, 0x00);       // ±2000 °/s
   return true;
 }
