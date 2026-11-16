@@ -1,17 +1,35 @@
 // ShinaiSensorManager.swift
-// DojoGo - Bluetooth connection to an external IMU on the shinai
+// DojoGo - Bluetooth connection to the IMUs on the shinai (up to two)
 //
-// Scans for DojoGo Sensor Protocol v1 devices (and the legacy KendoIMU test
-// sketch), connects, subscribes to the data stream, and turns packets into
-// canonical IMUSamples via SensorPacketDecoder → IMUPreprocessor.
-// Conforms to IMUSource, so a session can record from it exactly like the
-// phone's own sensors. Remembers the last sensor and reconnects to it.
+// Scans for DojoGo Sensor Protocol v1 devices and the KendoIMU test sketch,
+// connects, and turns each sensor's packets into canonical IMUSamples via its
+// own SensorPacketDecoder → IMUPreprocessor (each controller has its own clock).
 //
-// All CoreBluetooth callbacks arrive on the main queue.
+// Two sensors, each with a ROLE taken from its advertised name:
+//   "KendoIMU_tsuka" (any name containing "tsuka") → tsuka, anything else → tsuba.
+// A name containing "16g" means the sketch runs ±16 g; otherwise the legacy
+// sketch is ±2 g. Sessions record from the PRIMARY sensor (tsuba, or tsuka if
+// it's the only one). Both raw streams go to a SensorRawRecorder file.
+// Aligning the two clocks (gyro matching, docs/SHINAI_SENSOR_PLAN.md) is not
+// built yet: each sensor is only mapped onto the phone clock by arrival time.
+//
+// Conforms to IMUSource, so a session can record from it like the phone.
+// Remembers each role's sensor and reconnects. CoreBluetooth calls arrive on main.
 
 import Foundation
 import CoreBluetooth
 import Combine
+import QuartzCore
+
+enum SensorRole: String, CaseIterable, Identifiable {
+    case tsuba, tsuka
+    var id: String { rawValue }
+    var label: String { rawValue.uppercased() }
+
+    static func from(name: String) -> SensorRole {
+        name.lowercased().contains("tsuka") ? .tsuka : .tsuba
+    }
+}
 
 final class ShinaiSensorManager: NSObject, ObservableObject, IMUSource {
     static let shared = ShinaiSensorManager()
@@ -27,15 +45,12 @@ final class ShinaiSensorManager: NSObject, ObservableObject, IMUSource {
 
     // MARK: - Published state
 
-    enum Connection: Equatable {
-        case idle, scanning, connecting(String), connected(String), disconnected(String)
-    }
-
     struct Discovered: Identifiable, Equatable {
         let id: UUID
         let name: String
         let rssi: Int
         let format: SensorWireFormat
+        var role: SensorRole { SensorRole.from(name: name) }
     }
 
     struct SensorInfo: Equatable {
@@ -50,34 +65,66 @@ final class ShinaiSensorManager: NSObject, ObservableObject, IMUSource {
     }
 
     struct Stats: Equatable {
+        /// Samples received per phone second.
         var samplesPerSec = 0
         var packetsPerSec = 0
+        /// Rate by the sensor's own clock: what it actually sampled.
+        var deviceHz = 0.0
+        /// Longest wait between two packets in the last second (BLE bunching).
+        var maxGapMs = 0.0
         var droppedPackets = 0
+        var missingSamples = 0
         var truncatedPackets = 0
+        var clippedSamples = 0
         var maxPacketBytes = 0
     }
 
-    @Published private(set) var bluetoothState: CBManagerState = .unknown
-    @Published private(set) var connection: Connection = .idle
-    @Published private(set) var discovered: [Discovered] = []
-    @Published private(set) var format: SensorWireFormat?
-    @Published private(set) var info: SensorInfo?
-    @Published private(set) var stats = Stats()
-    /// Latest sample and recent |ω| (rad/s), published ~15×/s for the debug screen.
-    @Published private(set) var latest: IMUSample?
-    @Published private(set) var recentOmega: [Double] = []
+    enum LinkState: Equatable { case connecting, connected, reconnecting }
 
-    var isConnected: Bool {
-        if case .connected = connection { return true }
-        return false
+    /// What the UI shows for one sensor.
+    struct LinkStatus: Equatable {
+        var id: UUID
+        var name: String
+        var state: LinkState
+        var format: SensorWireFormat?
+        var info: SensorInfo?
+        var accelRangeG: Int
+        var stats = Stats()
+        var latest: IMUSample?
+        /// Recent |ω| (rad/s), last 2 s.
+        var recentOmega: [Double] = []
+    }
+
+    @Published private(set) var bluetoothState: CBManagerState = .unknown
+    @Published private(set) var isScanning = false
+    @Published private(set) var discovered: [Discovered] = []
+    @Published private(set) var status: [SensorRole: LinkStatus] = [:]
+    @Published private(set) var isRawRecording = false
+    @Published private(set) var rawSampleCount = 0
+    @Published private(set) var recordings: [URL] = SensorRawRecorder.recordings()
+
+    var isConnected: Bool { status.values.contains { $0.state == .connected } }
+
+    func isConnected(_ role: SensorRole) -> Bool { status[role]?.state == .connected }
+
+    /// The sensor sessions record from: tsuba, or tsuka if it's the only one connected.
+    var primaryRole: SensorRole? {
+        SensorRole.allCases.first { isConnected($0) }
     }
 
     var connectedName: String? {
-        if case .connected(let name) = connection { return name }
-        return nil
+        let names = SensorRole.allCases.compactMap { r in isConnected(r) ? status[r]?.name : nil }
+        return names.isEmpty ? nil : names.joined(separator: " + ")
     }
 
-    // MARK: - IMUSource
+    /// e.g. "TSUBA 198 Hz · TSUKA 197 Hz"
+    var summary: String {
+        SensorRole.allCases.compactMap { r in
+            isConnected(r) ? "\(r.label) \(status[r]?.stats.samplesPerSec ?? 0) Hz" : nil
+        }.joined(separator: " · ")
+    }
+
+    // MARK: - IMUSource (primary sensor)
 
     @Published private(set) var isRecording = false
     private(set) var samples: [IMUSample] = []
@@ -86,30 +133,89 @@ final class ShinaiSensorManager: NSObject, ObservableObject, IMUSource {
     func startRecording() {
         samples.removeAll()
         isRecording = true
+        startRawRecording(label: "session")
     }
 
     func stopRecording() {
         isRecording = false
+        stopRawRecording()
     }
+
+    // MARK: - Raw recording (both sensors)
+
+    func startRawRecording(label: String = "test") {
+        recorder.start(label: label)
+        for link in links.values where link.decoder != nil { describe(link) }
+        isRawRecording = recorder.isRecording
+        rawSampleCount = 0
+    }
+
+    func stopRawRecording() {
+        guard recorder.isRecording else { return }
+        recorder.stop()
+        isRawRecording = false
+        recordings = SensorRawRecorder.recordings()
+    }
+
+    func deleteRecording(_ url: URL) {
+        SensorRawRecorder.delete(url)
+        recordings = SensorRawRecorder.recordings()
+    }
+
+    var rawRecordingStartedAt: Date? { recorder.isRecording ? recorder.startedAt : nil }
 
     // MARK: - Private
 
+    /// One connected (or connecting) sensor.
+    private final class Link {
+        let peripheral: CBPeripheral
+        let name: String
+        let role: SensorRole
+        var state: LinkState = .connecting
+        var wantsConnection = true
+        var format: SensorWireFormat?
+        var decoder: SensorPacketDecoder?
+        let preprocessor = IMUPreprocessor()
+        var info: SensorInfo?
+
+        var stats = Stats()
+        var samplesThisSecond = 0
+        var packetsThisSecond = 0
+        var clipped = 0
+        var maxPacketBytes = 0
+        var lastArrival: CFTimeInterval?
+        var maxGapThisSecond = 0.0
+        var firstDeviceUsThisSecond: UInt64?
+        var lastDeviceUsThisSecond: UInt64?
+        var omega: [Double] = []
+        var latest: IMUSample?
+
+        init(peripheral: CBPeripheral, name: String, role: SensorRole) {
+            self.peripheral = peripheral
+            self.name = name
+            self.role = role
+        }
+
+        /// ±2 g for the legacy sketch unless its name says "16g"; v1 reports its own scale.
+        var accelRangeG: Int {
+            if let info { return info.accelRangeG }
+            return name.lowercased().contains("16g") || format == .dojogoV1 ? 16 : 2
+        }
+
+        var scale: SensorScale {
+            SensorScale(accelCountsPerG: 32768 / Double(accelRangeG), gyroCountsPerDps: 16.4)
+        }
+    }
+
     private var central: CBCentralManager!
-    private var peripheral: CBPeripheral?
-    private var decoder: SensorPacketDecoder?
-    private let preprocessor = IMUPreprocessor()
+    private var links: [UUID: Link] = [:]
     private var peripheralsById: [UUID: CBPeripheral] = [:]
-    private var wantsConnection = false
     private var pendingScan = false
     private var uiTimer: Timer?
-    private var samplesThisSecond = 0
-    private var packetsThisSecond = 0
     private var uiTicks = 0
-    private var omegaBuffer: [Double] = []
-    private var latestSample: IMUSample?
-    private var maxPacketBytes = 0
+    private let recorder = SensorRawRecorder()
 
-    private static let rememberedKey = "shinai_sensor_peripheral_id"
+    private static let rememberedKey = "shinai_sensor_peripherals_v2"   // [role: [id, name]]
     private static let omegaHistory = 400   // 2 s at 200 Hz
 
     private override init() {
@@ -117,15 +223,18 @@ final class ShinaiSensorManager: NSObject, ObservableObject, IMUSource {
         central = CBCentralManager(delegate: self, queue: .main)
     }
 
+    private func link(for role: SensorRole) -> Link? {
+        links.values.first { $0.role == role }
+    }
+
     // MARK: - Commands
 
     func startScan() {
-        discovered = []
         guard central.state == .poweredOn else {
             pendingScan = true
             return
         }
-        connection = .scanning
+        isScanning = true
         central.scanForPeripherals(withServices: [Self.v1Service, Self.legacyService],
                                    options: [CBCentralManagerScanOptionAllowDuplicatesKey: false])
     }
@@ -133,90 +242,158 @@ final class ShinaiSensorManager: NSObject, ObservableObject, IMUSource {
     func stopScan() {
         pendingScan = false
         if central.isScanning { central.stopScan() }
-        if connection == .scanning { connection = .idle }
+        isScanning = false
     }
 
+    /// Connects a found sensor into its role, replacing whichever sensor had that role.
     func connect(_ device: Discovered) {
-        guard let p = peripheralsById[device.id] else { return }
-        stopScan()
-        connect(p)
+        guard let p = peripheralsById[device.id], links[p.identifier] == nil else { return }
+        if let old = link(for: device.role) { drop(old, forget: true) }
+        connect(p, name: device.name, role: device.role)
     }
 
-    /// Reconnect to the last sensor used, if any. Safe to call repeatedly.
+    /// Reconnect each role's last sensor, if any. Safe to call repeatedly.
     func connectRemembered() {
-        guard peripheral == nil, central.state == .poweredOn,
-              let idString = UserDefaults.standard.string(forKey: Self.rememberedKey),
-              let id = UUID(uuidString: idString),
-              let p = central.retrievePeripherals(withIdentifiers: [id]).first else { return }
-        connect(p)
+        guard central.state == .poweredOn else { return }
+        let remembered = UserDefaults.standard.dictionary(forKey: Self.rememberedKey) as? [String: [String]] ?? [:]
+        for (roleName, entry) in remembered {
+            guard let role = SensorRole(rawValue: roleName), link(for: role) == nil,
+                  entry.count == 2, let id = UUID(uuidString: entry[0]),
+                  let p = central.retrievePeripherals(withIdentifiers: [id]).first else { continue }
+            connect(p, name: entry[1], role: role)
+        }
     }
 
-    func disconnect(forget: Bool = false) {
-        wantsConnection = false
-        if let p = peripheral { central.cancelPeripheralConnection(p) }
-        if forget { UserDefaults.standard.removeObject(forKey: Self.rememberedKey) }
+    func disconnect(_ role: SensorRole, forget: Bool = true) {
+        if let l = link(for: role) { drop(l, forget: forget) }
     }
 
-    private func connect(_ p: CBPeripheral) {
-        wantsConnection = true
-        peripheral = p
+    func disconnectAll(forget: Bool = false) {
+        for l in Array(links.values) { drop(l, forget: forget) }
+    }
+
+    private func connect(_ p: CBPeripheral, name: String, role: SensorRole) {
+        let l = Link(peripheral: p, name: name, role: role)
+        links[p.identifier] = l
         p.delegate = self
-        connection = .connecting(p.name ?? "Sensor")
         central.connect(p, options: nil)
+        startUITimer()
+        publishStatus()
     }
 
-    // MARK: - Stats / UI updates (decoupled from the 200 Hz stream)
+    private func drop(_ l: Link, forget: Bool) {
+        l.wantsConnection = false
+        links[l.peripheral.identifier] = nil
+        central.cancelPeripheralConnection(l.peripheral)
+        if forget { remember(nil, for: l.role) }
+        publishStatus()
+    }
+
+    private func remember(_ l: Link?, for role: SensorRole) {
+        var remembered = UserDefaults.standard.dictionary(forKey: Self.rememberedKey) as? [String: [String]] ?? [:]
+        remembered[role.rawValue] = l.map { [$0.peripheral.identifier.uuidString, $0.name] }
+        UserDefaults.standard.set(remembered, forKey: Self.rememberedKey)
+    }
+
+    private func describe(_ l: Link) {
+        recorder.describe(role: l.role.rawValue, name: l.name, format: (l.format ?? .legacy).rawValue,
+                          scale: l.scale, periodUs: SensorPacketDecoder.legacyPeriodUs)
+    }
+
+    // MARK: - Stats / UI updates (decoupled from the 200 Hz streams)
 
     private func startUITimer() {
-        uiTimer?.invalidate()
+        guard uiTimer == nil else { return }
         uiTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 15, repeats: true) { [weak self] _ in
-            self?.publishUI()
+            self?.tick()
         }
     }
 
-    private func publishUI() {
-        recentOmega = omegaBuffer
-        latest = latestSample
+    private func tick() {
         uiTicks += 1
-        guard uiTicks % 15 == 0 else { return }
-        stats.samplesPerSec = samplesThisSecond
-        stats.packetsPerSec = packetsThisSecond
-        stats.droppedPackets = decoder?.droppedPackets ?? 0
-        stats.truncatedPackets = decoder?.truncatedPackets ?? 0
-        stats.maxPacketBytes = maxPacketBytes
-        samplesThisSecond = 0
-        packetsThisSecond = 0
+        if uiTicks % 15 == 0 {
+            for l in links.values { rollSecond(l) }
+            recorder.flush()
+        }
+        rawSampleCount = recorder.sampleCount
+        publishStatus()
+        if links.isEmpty {
+            uiTimer?.invalidate()
+            uiTimer = nil
+        }
     }
 
-    private func handlePacket(_ data: Data) {
-        guard let decoder else { return }
-        let arrivalNs = Int64(Date().timeIntervalSince1970 * 1_000_000_000)
+    private func rollSecond(_ l: Link) {
+        l.stats.samplesPerSec = l.samplesThisSecond
+        l.stats.packetsPerSec = l.packetsThisSecond
+        if let a = l.firstDeviceUsThisSecond, let b = l.lastDeviceUsThisSecond, b > a, l.samplesThisSecond > 1 {
+            l.stats.deviceHz = Double(l.samplesThisSecond - 1) / (Double(b - a) / 1e6)
+        }
+        l.stats.maxGapMs = l.maxGapThisSecond * 1000
+        l.stats.droppedPackets = l.decoder?.droppedPackets ?? 0
+        l.stats.missingSamples = l.decoder?.missingSamples ?? 0
+        l.stats.truncatedPackets = l.decoder?.truncatedPackets ?? 0
+        l.stats.clippedSamples = l.clipped
+        l.stats.maxPacketBytes = l.maxPacketBytes
+        l.samplesThisSecond = 0
+        l.packetsThisSecond = 0
+        l.maxGapThisSecond = 0
+        l.firstDeviceUsThisSecond = nil
+        l.lastDeviceUsThisSecond = nil
+    }
+
+    private func publishStatus() {
+        var next: [SensorRole: LinkStatus] = [:]
+        for l in links.values {
+            next[l.role] = LinkStatus(id: l.peripheral.identifier, name: l.name, state: l.state, format: l.format, info: l.info,
+                                      accelRangeG: l.accelRangeG, stats: l.stats, latest: l.latest,
+                                      recentOmega: l.omega)
+        }
+        if next != status { status = next }
+    }
+
+    private func handlePacket(_ data: Data, from l: Link) {
+        guard let decoder = l.decoder else { return }
+        let arrivalNs = SensorRawRecorder.nowNs()
+        let now = CACurrentMediaTime()
+        if let last = l.lastArrival { l.maxGapThisSecond = max(l.maxGapThisSecond, now - last) }
+        l.lastArrival = now
+
         let decoded = decoder.decode(data)
-        packetsThisSecond += 1
-        maxPacketBytes = max(maxPacketBytes, data.count)
+        l.packetsThisSecond += 1
+        l.maxPacketBytes = max(l.maxPacketBytes, data.count)
 
-        for sample in preprocessor.process(decoded, arrivalNs: arrivalNs) {
-            if isRecording { samples.append(sample) }
-            onSample?(sample)
-            samplesThisSecond += 1
-            let omega = Double((sample.gx * sample.gx + sample.gy * sample.gy + sample.gz * sample.gz).squareRoot())
-            omegaBuffer.append(omega)
-            latestSample = sample
+        for d in decoded {
+            recorder.append(role: l.role.rawValue, sample: d, arrivalNs: arrivalNs)
+            if d.isClipped { l.clipped += 1 }
+            if l.firstDeviceUsThisSecond == nil { l.firstDeviceUsThisSecond = d.deviceTimeUs }
+            l.lastDeviceUsThisSecond = d.deviceTimeUs
         }
-        if omegaBuffer.count > Self.omegaHistory {
-            omegaBuffer.removeFirst(omegaBuffer.count - Self.omegaHistory)
+
+        let isPrimary = l.role == primaryRole
+        for sample in l.preprocessor.process(decoded, arrivalNs: arrivalNs) {
+            if isPrimary {
+                if isRecording { samples.append(sample) }
+                onSample?(sample)
+            }
+            l.samplesThisSecond += 1
+            l.omega.append(Double((sample.gx * sample.gx + sample.gy * sample.gy + sample.gz * sample.gz).squareRoot()))
+            l.latest = sample
+        }
+        if l.omega.count > Self.omegaHistory {
+            l.omega.removeFirst(l.omega.count - Self.omegaHistory)
         }
     }
 
-    private func parseInfo(_ d: Data) {
+    private func parseInfo(_ d: Data, for l: Link) {
         guard d.count >= 12 else { return }
         let b = [UInt8](d)
         let accelCounts = Double(UInt16(b[6]) | UInt16(b[7]) << 8)
         let gyroCountsX10 = Double(UInt16(b[8]) | UInt16(b[9]) << 8)
         if accelCounts > 0, gyroCountsX10 > 0 {
-            decoder?.scale = SensorScale(accelCountsPerG: accelCounts, gyroCountsPerDps: gyroCountsX10 / 10)
+            l.decoder?.scale = SensorScale(accelCountsPerG: accelCounts, gyroCountsPerDps: gyroCountsX10 / 10)
         }
-        info = SensorInfo(
+        l.info = SensorInfo(
             protocolVersion: Int(b[0]),
             sensorModel: b[1] == 1 ? "BMI160" : "Unknown (\(b[1]))",
             sampleHz: Int(UInt16(b[2]) | UInt16(b[3]) << 8),
@@ -230,11 +407,12 @@ final class ShinaiSensorManager: NSObject, ObservableObject, IMUSource {
 
     /// Short description for the session record (Session.deviceModel).
     var deviceDescription: String {
-        switch format {
-        case .dojogoV1: return "DojoGo Sensor \(info?.sensorModel ?? "") fw\(info?.firmware ?? "?")"
-        case .legacy: return "KendoIMU legacy BMI160"
-        case nil: return "External sensor"
+        let parts = SensorRole.allCases.compactMap { r -> String? in
+            guard let l = link(for: r), l.state == .connected else { return nil }
+            let kind = l.format == .dojogoV1 ? "DojoGo v1 fw\(l.info?.firmware ?? "?")" : "KendoIMU legacy"
+            return "\(r.rawValue): \(kind) BMI160 ±\(l.accelRangeG)g"
         }
+        return parts.isEmpty ? "External sensor" : parts.joined(separator: "; ")
     }
 }
 
@@ -254,40 +432,39 @@ extension ShinaiSensorManager: CBCentralManagerDelegate {
                         advertisementData: [String: Any], rssi RSSI: NSNumber) {
         let services = advertisementData[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID] ?? []
         let format: SensorWireFormat = services.contains(Self.legacyService) ? .legacy : .dojogoV1
+        // The advertised name is current; peripheral.name can be iOS's cached old name
         let name = advertisementData[CBAdvertisementDataLocalNameKey] as? String ?? peripheral.name ?? "Sensor"
         peripheralsById[peripheral.identifier] = peripheral
         let entry = Discovered(id: peripheral.identifier, name: name, rssi: RSSI.intValue, format: format)
         if let i = discovered.firstIndex(where: { $0.id == entry.id }) {
-            discovered[i] = entry
+            if discovered[i] != entry { discovered[i] = entry }
         } else {
             discovered.append(entry)
         }
     }
 
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
-        UserDefaults.standard.set(peripheral.identifier.uuidString, forKey: Self.rememberedKey)
+        guard let l = links[peripheral.identifier] else { return }
+        remember(l, for: l.role)
         peripheral.discoverServices([Self.v1Service, Self.legacyService])
     }
 
     func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
-        connection = .disconnected(peripheral.name ?? "Sensor")
-        self.peripheral = nil
+        links[peripheral.identifier] = nil
+        publishStatus()
     }
 
     func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral,
                         error: Error?) {
-        uiTimer?.invalidate()
-        connection = .disconnected(peripheral.name ?? "Sensor")
-        if wantsConnection {
+        guard let l = links[peripheral.identifier] else { return }
+        if l.wantsConnection {
             // Dropped (out of range, power): CoreBluetooth reconnects when it reappears
-            connection = .connecting(peripheral.name ?? "Sensor")
+            l.state = .reconnecting
             central.connect(peripheral, options: nil)
         } else {
-            self.peripheral = nil
-            format = nil
-            info = nil
-            decoder = nil
+            links[peripheral.identifier] = nil
         }
+        publishStatus()
     }
 }
 
@@ -305,13 +482,18 @@ extension ShinaiSensorManager: CBPeripheralDelegate {
     }
 
     func peripheral(_ peripheral: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: Error?) {
+        guard let l = links[peripheral.identifier] else { return }
         let format: SensorWireFormat = service.uuid == Self.legacyService ? .legacy : .dojogoV1
-        self.format = format
-        decoder = SensorPacketDecoder(format: format)
-        preprocessor.reset()
-        stats = Stats()
-        maxPacketBytes = 0
-        omegaBuffer.removeAll()
+        l.format = format
+        let decoder = SensorPacketDecoder(format: format)
+        decoder.scale = l.scale
+        l.decoder = decoder
+        l.preprocessor.reset()
+        l.stats = Stats()
+        l.clipped = 0
+        l.maxPacketBytes = 0
+        l.lastArrival = nil
+        l.omega.removeAll()
 
         for c in service.characteristics ?? [] {
             switch c.uuid {
@@ -330,16 +512,17 @@ extension ShinaiSensorManager: CBPeripheralDelegate {
                 break
             }
         }
-        connection = .connected(peripheral.name ?? "Sensor")
-        startUITimer()
+        l.state = .connected
+        describe(l)
+        publishStatus()
     }
 
     func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic,
                     error: Error?) {
-        guard let data = characteristic.value else { return }
+        guard let l = links[peripheral.identifier], let data = characteristic.value else { return }
         switch characteristic.uuid {
-        case Self.v1Data, Self.legacyData: handlePacket(data)
-        case Self.v1Info: parseInfo(data)
+        case Self.v1Data, Self.legacyData: handlePacket(data, from: l)
+        case Self.v1Info: parseInfo(data, for: l)
         default: break
         }
     }

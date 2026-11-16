@@ -108,7 +108,7 @@ struct SensorModePickerView: View {
                     .fill(sensor.isConnected ? Color.green : Color.white.opacity(0.3))
                     .frame(width: 8, height: 8)
                 Text(sensor.isConnected
-                     ? "\(sensor.connectedName ?? "Sensor") · \(sensor.stats.samplesPerSec) Hz"
+                     ? sensor.summary
                      : "NOT CONNECTED")
                     .font(.pixelify(size: 12, weight: .bold))
                     .foregroundColor(.white.opacity(0.8))

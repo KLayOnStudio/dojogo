@@ -6,7 +6,7 @@
 
 import Foundation
 
-struct IMUSample: Codable {
+struct IMUSample: Codable, Equatable {
     // Timestamp
     let ts_ns: Int64        // Nanoseconds since Unix epoch
 

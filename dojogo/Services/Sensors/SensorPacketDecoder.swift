@@ -16,6 +16,14 @@ struct DecodedSample {
     let deviceTimeUs: UInt64     // unwrapped sensor microseconds
     let gyro: SIMD3<Double>      // rad/s
     let accel: SIMD3<Double>     // m/s², gravity included
+    /// Raw counts as the IMU sent them: gyro x, y, z, accel x, y, z (kept for raw recordings).
+    let rawCounts: [Int16]
+    /// BMI160 sensor time (24-bit, 39.0625 µs ticks) and raw temperature, when the packet carries them.
+    var sensorTime: UInt32? = nil
+    var temperatureRaw: Int16? = nil
+
+    /// Any axis at the edge of its range: the real value was larger.
+    var isClipped: Bool { rawCounts.contains { $0 == .max || $0 == .min } }
 }
 
 enum SensorWireFormat: String {
@@ -39,10 +47,16 @@ final class SensorPacketDecoder {
     private(set) var packets = 0
     private(set) var droppedPackets = 0
     private(set) var truncatedPackets = 0
+    /// Legacy only (no sequence numbers): samples missing, judged from gaps in the sensor's timestamps.
+    private(set) var missingSamples = 0
+
+    /// The legacy sketch samples every 5000 µs (200 Hz).
+    static let legacyPeriodUs: UInt64 = 5000
 
     private var lastT32: UInt32?
     private var wrapOffset: UInt64 = 0
     private var lastSeq: UInt16?
+    private var lastLegacyUs: UInt64?
 
     private static let gravity = 9.80665
     private static let degToRad = Double.pi / 180
@@ -53,7 +67,8 @@ final class SensorPacketDecoder {
     }
 
     func reset() {
-        packets = 0; droppedPackets = 0; truncatedPackets = 0
+        packets = 0; droppedPackets = 0; truncatedPackets = 0; missingSamples = 0
+        lastLegacyUs = nil
         lastT32 = nil; wrapOffset = 0; lastSeq = nil
     }
 
@@ -90,14 +105,28 @@ final class SensorPacketDecoder {
         }
     }
 
-    // MARK: - Legacy KendoIMU: [t u32][gyro i16×3][accel i16×3][…12 more bytes]
+    // MARK: - Legacy KendoIMU: [t u32] + BMI160 registers 0x0C–0x21:
+    //   [gyro i16×3][accel i16×3][sensor time u24][status][int status ×4][temperature i16]
 
     private func decodeLegacy(_ data: Data) -> [DecodedSample] {
         guard data.count >= 16 else {
             truncatedPackets += 1
             return []
         }
-        return [sample(at: unwrap(data.u32(0)), from: data, gyroAt: 4, accelAt: 10)]
+        let t = unwrap(data.u32(0))
+        if let last = lastLegacyUs, t > last {
+            // A gap of ~2 periods = 1 missing sample, etc.
+            let periods = Int((Double(t - last) / Double(Self.legacyPeriodUs)).rounded())
+            missingSamples += max(0, periods - 1)
+        }
+        lastLegacyUs = t
+
+        var s = sample(at: t, from: data, gyroAt: 4, accelAt: 10)
+        if data.count >= 19 {
+            s.sensorTime = UInt32(data.u16(16)) | UInt32(data.u8(18)) << 16
+        }
+        if data.count >= 26 { s.temperatureRaw = data.i16(24) }
+        return [s]
     }
 
     // MARK: - Helpers
@@ -105,10 +134,12 @@ final class SensorPacketDecoder {
     private func sample(at t: UInt64, from data: Data, gyroAt g: Int, accelAt a: Int) -> DecodedSample {
         let gs = Self.degToRad / scale.gyroCountsPerDps
         let as_ = Self.gravity / scale.accelCountsPerG
+        let raw = [data.i16(g), data.i16(g + 2), data.i16(g + 4), data.i16(a), data.i16(a + 2), data.i16(a + 4)]
         return DecodedSample(
             deviceTimeUs: t,
-            gyro: SIMD3(Double(data.i16(g)), Double(data.i16(g + 2)), Double(data.i16(g + 4))) * gs,
-            accel: SIMD3(Double(data.i16(a)), Double(data.i16(a + 2)), Double(data.i16(a + 4))) * as_
+            gyro: SIMD3(Double(raw[0]), Double(raw[1]), Double(raw[2])) * gs,
+            accel: SIMD3(Double(raw[3]), Double(raw[4]), Double(raw[5])) * as_,
+            rawCounts: raw
         )
     }
 
