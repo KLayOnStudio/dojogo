@@ -9,6 +9,7 @@
 - **Raw recording:** the app records both sensors' raw data to a CSV.
 - **New sketch:** one sketch for both controllers, with unique names, ±16 g and batching.
 - **The first real test** showed that Bluetooth delivered only **86 of 200 samples/s**. With batching it's now **~200/s at 25 packets/s**, confirmed on the phone with the tsuba board.
+- **Two-controller alignment works:** matching the rotation curves lines up the two clocks to **±0.3 ms** per window, with the IMU measuring at 1600 Hz. The two-controller setup is viable.
 
 All of it is committed locally on `hotaru-swing-minigame`. It is **not pushed**.
 
@@ -18,6 +19,10 @@ All of it is committed locally on `hotaru-swing-minigame`. It is **not pushed**.
 | `548e1e9` | Tsuba required, tsuka optional |
 | `42ec0d3` | kendoIMU sketch (both roles, unique ID name, ±16 g); app measures the accel range from gravity |
 | `9847eaf` | Batched sketch (8 samples/packet); the app reads batches on the same service |
+| `48f8939` | Sketch finds the BMI160 at 0x68 or 0x69 and prints an I2C scan when missing |
+| `fe1a411` | Sensor test screen keeps the phone awake |
+| `7958d36` | IMU measures at 1600 Hz (OSR4), read at 200 Hz |
+| `cde521b` | Alignment results, analysis script (`tools/sensor_analysis/`) |
 
 ---
 

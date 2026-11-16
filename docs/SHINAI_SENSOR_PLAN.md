@@ -35,8 +35,12 @@ Let DojoGo use an IMU mounted on the shinai instead of the phone's own sensors. 
 - **Raw recording:** both streams are saved as CSV to `Documents/sensor_recordings/`:
   - columns: role, device µs, phone arrival ns, raw counts, BMI160 sensor time, temperature
   - shared from the sensor test screen
+- **Tested Nov 16:** two controllers deliver a full 200 samples/s each with batching.
+  - Cross-correlating |ω| over windows of motion aligns their clocks to **±0.3 ms** (IMU measuring at 1600 Hz, read at 200 Hz).
+  - The drift is 11–30 ppm and varies per run, so the alignment must keep updating.
+  - Details: `SESSION_REPORT_2026-11-16.md`. Script: `tools/sensor_analysis/windows.py`.
 - **Not built yet:**
-  - aligning the two clocks (gyro matching)
+  - the alignment inside the app
   - the two-sensor shinai model
 
 ## 3. Architecture
