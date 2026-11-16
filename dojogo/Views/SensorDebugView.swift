@@ -36,7 +36,12 @@ struct SensorDebugView: View {
                     }
                     ForEach(SensorRole.allCases) { slot($0) }
                     foundSection
-                    if sensor.isConnected {
+                    if sensor.onlyOptionalConnected {
+                        Text("TSUKA is optional. Connect the main TSUBA sensor (KendoIMU) to use sensors in a session.")
+                            .font(.pixelify(size: 11, weight: .bold))
+                            .foregroundColor(.orange)
+                    }
+                    if sensor.anyConnected {
                         traceSection
                         recordSection
                         strikeSection
@@ -109,7 +114,9 @@ struct SensorDebugView: View {
 
             switch st?.state {
             case nil:
-                hint("Not connected. Tap a \(role == .tsuba ? "KendoIMU" : "KendoIMU_tsuka") sensor below.")
+                hint(role == .tsuba
+                     ? "MAIN · not connected. Tap KendoIMU below."
+                     : "OPTIONAL · adds trajectory detail. Tap KendoIMU_tsuka below.")
             case .connecting?:
                 hint("Connecting…")
             case .reconnecting?:
@@ -218,8 +225,12 @@ struct SensorDebugView: View {
 
     private var strikeSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            sectionTitle("STRIKE TEST · \(sensor.primaryRole?.label ?? "")")
-            if strikes.isEmpty { hint("Swing and stop sharply (tenouchi).") }
+            sectionTitle("STRIKE TEST · TSUBA")
+            if !sensor.isConnected {
+                hint("Runs on the main TSUBA sensor.")
+            } else if strikes.isEmpty {
+                hint("Swing and stop sharply (tenouchi).")
+            }
             ForEach(Array(strikes.enumerated()), id: \.offset) { i, line in
                 Text(line)
                     .font(.pixelify(size: 12, weight: i == 0 ? .bold : .regular))

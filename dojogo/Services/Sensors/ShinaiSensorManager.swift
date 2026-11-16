@@ -8,8 +8,13 @@
 // Two sensors, each with a ROLE taken from its advertised name:
 //   "KendoIMU_tsuka" (any name containing "tsuka") → tsuka, anything else → tsuba.
 // A name containing "16g" means the sketch runs ±16 g; otherwise the legacy
-// sketch is ±2 g. Sessions record from the PRIMARY sensor (tsuba, or tsuka if
-// it's the only one). Both raw streams go to a SensorRawRecorder file.
+// sketch is ±2 g.
+//
+// TSUBA is the MAIN sensor: a sensor session needs it, and swing/strike
+// detection runs on it. TSUKA is OPTIONAL, for better trajectory
+// reconstruction: if it's connected when a session starts, the session is a
+// two-sensor session (`sessionRoles`); if it drops mid-session, the session
+// carries on with the tsuba alone. Both raw streams go to a SensorRawRecorder file.
 // Aligning the two clocks (gyro matching, docs/SHINAI_SENSOR_PLAN.md) is not
 // built yet: each sensor is only mapped onto the phone clock by arrival time.
 //
@@ -103,14 +108,19 @@ final class ShinaiSensorManager: NSObject, ObservableObject, IMUSource {
     @Published private(set) var rawSampleCount = 0
     @Published private(set) var recordings: [URL] = SensorRawRecorder.recordings()
 
-    var isConnected: Bool { status.values.contains { $0.state == .connected } }
+    /// Ready for a session: the main (tsuba) sensor is connected. The tsuka is optional.
+    var isConnected: Bool { isConnected(.tsuba) }
+
+    /// Any sensor connected (the test screen shows traces for either).
+    var anyConnected: Bool { status.values.contains { $0.state == .connected } }
 
     func isConnected(_ role: SensorRole) -> Bool { status[role]?.state == .connected }
 
-    /// The sensor sessions record from: tsuba, or tsuka if it's the only one connected.
-    var primaryRole: SensorRole? {
-        SensorRole.allCases.first { isConnected($0) }
-    }
+    /// Only the tsuka is connected: it can be tested, but sessions need the tsuba.
+    var onlyOptionalConnected: Bool { isConnected(.tsuka) && !isConnected(.tsuba) }
+
+    /// Sensors in the current session, fixed at its start: [.tsuba] or [.tsuba, .tsuka].
+    private(set) var sessionRoles: [SensorRole] = []
 
     var connectedName: String? {
         let names = SensorRole.allCases.compactMap { r in isConnected(r) ? status[r]?.name : nil }
@@ -132,6 +142,7 @@ final class ShinaiSensorManager: NSObject, ObservableObject, IMUSource {
 
     func startRecording() {
         samples.removeAll()
+        sessionRoles = SensorRole.allCases.filter { isConnected($0) }
         isRecording = true
         startRawRecording(label: "session")
     }
@@ -370,7 +381,7 @@ final class ShinaiSensorManager: NSObject, ObservableObject, IMUSource {
             l.lastDeviceUsThisSecond = d.deviceTimeUs
         }
 
-        let isPrimary = l.role == primaryRole
+        let isPrimary = l.role == .tsuba
         for sample in l.preprocessor.process(decoded, arrivalNs: arrivalNs) {
             if isPrimary {
                 if isRecording { samples.append(sample) }
@@ -407,8 +418,9 @@ final class ShinaiSensorManager: NSObject, ObservableObject, IMUSource {
 
     /// Short description for the session record (Session.deviceModel).
     var deviceDescription: String {
-        let parts = SensorRole.allCases.compactMap { r -> String? in
-            guard let l = link(for: r), l.state == .connected else { return nil }
+        let roles = sessionRoles.isEmpty ? SensorRole.allCases.filter { isConnected($0) } : sessionRoles
+        let parts = roles.compactMap { r -> String? in
+            guard let l = link(for: r) else { return nil }
             let kind = l.format == .dojogoV1 ? "DojoGo v1 fw\(l.info?.firmware ?? "?")" : "KendoIMU legacy"
             return "\(r.rawValue): \(kind) BMI160 ±\(l.accelRangeG)g"
         }

@@ -108,8 +108,8 @@ struct SensorModePickerView: View {
                     .fill(sensor.isConnected ? Color.green : Color.white.opacity(0.3))
                     .frame(width: 8, height: 8)
                 Text(sensor.isConnected
-                     ? sensor.summary
-                     : "NOT CONNECTED")
+                     ? sensor.summary + (sensor.isConnected(.tsuka) ? "" : " · 1 SENSOR")
+                     : sensor.onlyOptionalConnected ? "CONNECT MAIN (TSUBA)" : "NOT CONNECTED")
                     .font(.pixelify(size: 12, weight: .bold))
                     .foregroundColor(.white.opacity(0.8))
                 Spacer()
