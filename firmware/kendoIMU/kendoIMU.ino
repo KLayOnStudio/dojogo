@@ -25,7 +25,8 @@
 // from gravity by itself, so changing ACCEL_RANGE needs no app change.
 //
 // LED: blinks while waiting for the phone, stays on while connected,
-// flashes fast if the BMI160 isn't found (check the wiring).
+// flashes fast if the BMI160 isn't found (check the wiring). When it isn't
+// found, the Serial Monitor (115200) lists every I2C device the board can see.
 
 #include <ArduinoBLE.h>
 #include <Wire.h>
@@ -43,7 +44,9 @@
 
 // ---------------- BMI160 ----------------
 
-#define BMI160_ADDR   0x68        // 0x69 if the module's SDO/SA0 pin is pulled high
+// The BMI160 answers at 0x68, or 0x69 if the module's SDO/SA0 pin is pulled high.
+// The sketch tries both and uses whichever answers.
+uint8_t bmiAddr = 0x68;
 
 #define REG_CHIP_ID   0x00        // reads 0xD1 on a BMI160
 #define REG_DATA      0x0C        // gyro X/Y/Z then accel X/Y/Z: 12 bytes
@@ -80,25 +83,60 @@ uint16_t sequence = 0;
 // --------------------------------------------------
 
 void writeRegister(uint8_t reg, uint8_t value) {
-  Wire.beginTransmission(BMI160_ADDR);
+  Wire.beginTransmission(bmiAddr);
   Wire.write(reg);
   Wire.write(value);
   Wire.endTransmission();
 }
 
 bool readRegisters(uint8_t reg, uint8_t *data, uint8_t length) {
-  Wire.beginTransmission(BMI160_ADDR);
+  Wire.beginTransmission(bmiAddr);
   Wire.write(reg);
   if (Wire.endTransmission(false) != 0) return false;
 
-  if (Wire.requestFrom(BMI160_ADDR, length) != length) return false;
+  if (Wire.requestFrom(bmiAddr, length) != length) return false;
   for (uint8_t i = 0; i < length; i++) data[i] = Wire.read();
   return true;
 }
 
+// Looks for a BMI160 at 0x68 and 0x69, retrying for ~1 s (it may still be powering up).
+bool findBMI160() {
+  for (int attempt = 0; attempt < 10; attempt++) {
+    for (uint8_t addr = 0x68; addr <= 0x69; addr++) {
+      bmiAddr = addr;
+      uint8_t id = 0;
+      if (readRegisters(REG_CHIP_ID, &id, 1)) {
+        Serial.print("Device at 0x");
+        Serial.print(addr, HEX);
+        Serial.print(", chip ID 0x");
+        Serial.println(id, HEX);
+        if (id == 0xD1) return true;
+      }
+    }
+    delay(100);
+  }
+  return false;
+}
+
+// Prints every address that answers on the I2C bus (for wiring problems).
+void scanI2C() {
+  Serial.println("I2C scan:");
+  int found = 0;
+  for (uint8_t addr = 1; addr < 127; addr++) {
+    Wire.beginTransmission(addr);
+    if (Wire.endTransmission() == 0) {
+      Serial.print("  found 0x");
+      Serial.println(addr, HEX);
+      found++;
+    }
+  }
+  if (found == 0) Serial.println("  nothing. Check SDA/SCL wires and the IMU's power (3V3, GND).");
+}
+
 bool setupBMI160() {
-  uint8_t id = 0;
-  if (!readRegisters(REG_CHIP_ID, &id, 1) || id != 0xD1) return false;
+  if (!findBMI160()) return false;
+  Serial.print("BMI160 found at 0x");
+  Serial.println(bmiAddr, HEX);
 
   writeRegister(REG_CMD, CMD_SOFT_RESET);   // start from a known state
   delay(100);
@@ -154,14 +192,17 @@ void failForever() {
 
 void setup() {
   Serial.begin(115200);
+  delay(1500);                              // time to open the Serial Monitor after a reset
   pinMode(LED_BUILTIN, OUTPUT);
   led(false);
 
   Wire.begin();
   Wire.setClock(400000);                    // fast I2C: the 12-byte read takes ~0.4 ms
 
+  delay(200);                               // let the IMU power up
   if (!setupBMI160()) {
-    Serial.println("BMI160 not found. Check wiring and address (0x68/0x69).");
+    Serial.println("BMI160 not found (expected chip ID 0xD1 at 0x68 or 0x69).");
+    scanI2C();
     failForever();
   }
 
