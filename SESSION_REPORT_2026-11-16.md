@@ -1,0 +1,110 @@
+# Session Report: November 16, 2026
+## Shinai Sensors: Two Sensors, Raw Recording, New Sketch, Batching
+
+---
+
+## Summary
+
+- **Two sensors:** the app connects the shinai sensors as **TSUBA (main, required)** and **TSUKA (optional)**.
+- **Raw recording:** the app records both sensors' raw data to a CSV.
+- **New sketch:** one sketch for both controllers, with unique names, ±16 g and batching.
+- **The first real test** showed that Bluetooth delivered only **86 of 200 samples/s**. With batching it's now **~200/s at 25 packets/s**, confirmed on the phone with the tsuba board.
+
+All of it is committed locally on `hotaru-swing-minigame`. It is **not pushed**.
+
+| Commit | What |
+|---|---|
+| `6b201cd` | Connect tsuba + tsuka together, raw CSV recording, two-sensor test screen |
+| `548e1e9` | Tsuba required, tsuka optional |
+| `42ec0d3` | kendoIMU sketch (both roles, unique ID name, ±16 g); app measures the accel range from gravity |
+| `9847eaf` | Batched sketch (8 samples/packet); the app reads batches on the same service |
+
+---
+
+## 1. Sensor Roles (user's rules)
+
+- **The role comes from the advertised name:**
+  - **TSUBA:** `KendoIMU_tsuba_XXXX`, or the older plain `KendoIMU`. It's the **main** sensor: required for sensor sessions, and swing/strike detection runs on it.
+  - **TSUKA:** `KendoIMU_tsuka_XXXX`. It's **optional**, for better trajectory reconstruction.
+- **One or two sensors:** the app decides from what's connected at session start (`sessionRoles`, saved in the session's device description). A tsuka dropping mid-session doesn't stop the session.
+- **Pairing:**
+  - The first time, the user taps each sensor in the FOUND list.
+  - The phone then remembers each device by its iOS ID, not its name, and reconnects automatically.
+  - A sensor accepts one phone at a time.
+
+## 2. Firmware: `firmware/kendoIMU/kendoIMU.ino`
+
+- **One sketch for both boards.** Set `#define SENSOR_ROLE "tsuba"` or `"tsuka"` before uploading.
+- **Name:** `KendoIMU_<role>_<last 4 hex of the BT address>`, fixed per board, so it can go on a sticker.
+  - The tsuba board is **1B48**.
+  - iOS hides hardware addresses from apps, which is why the unique ID has to come from the firmware.
+- **Range:** ±16 g, ±2000 °/s. Swings reached 7.5 g and 917 °/s, so ±2 g would clip.
+- **Timing:** an exact 200 Hz grid. Each sample keeps its real read time.
+- **Batching:** 8 samples per notification (120 bytes), with a sequence number in each.
+  - Layout: `[ver=1][n][seq u16][t0 u32] + n × [dt u16][gyro i16×3][accel i16×3]`.
+- **LED:** slow blink = waiting for the phone, solid = connected, fast flashing = BMI160 not found.
+- **Connection interval:** the sketch asks for 15–30 ms (`BLE.setConnectionInterval`).
+- **Status:** compiled and running on the tsuba board. **The tsuka board still has the old sketch.**
+
+## 3. App
+
+- **`ShinaiSensorManager`** is multi-link. Each sensor has its own decoder, preprocessor (clock mapping, orientation) and stats.
+- **Accel range:** measured from gravity in the first ~0.3 s (16384 counts per g at ±2 g, 2048 at ±16 g). The old and new sketches both work.
+- **Packet types:** batched and 26-byte packets on the same service are told apart by size.
+- **Raw recording (`SensorRawRecorder`):** a CSV in `Documents/sensor_recordings/`:
+  - columns: role, device µs, phone arrival ns, raw counts, BMI160 sensor time and temperature (26-byte sketch only)
+  - shared with SHARE (AirDrop) from the test screen
+  - Files-app access is deliberately off, since session reports also live in Documents
+- **Test screen (`SensorDebugView`):** per sensor it shows:
+  - packets (batch size and bytes)
+  - received/s, sensor clock rate
+  - longest gap, missing samples, lost and truncated packets
+  - range, clipped samples
+  - live values
+  - Both |ω| traces are overlaid (tsuba lime, tsuka cyan), with REC / SHARE.
+
+## 4. The First Test (`firmware/test_data/2026-11-16_131251_test.csv`, unbatched)
+
+- **Delivery:** 30 s and ~8 swings, but only **86 samples/s** arrived (**58% lost**). Gaps reached 145 ms, and the delay was 25 ms median, 226 ms worst.
+- **Cause:** one sample per notification. iOS exchanges data every ~30 ms with only a few notifications each time, and `writeValue` blocking stalled the sampling loop too.
+- **After batching:** ~198–208 samples/s at 25 packets/s on the phone.
+
+## 5. Two-Sensor Time Alignment (plan, explained to the user)
+
+**The problem:** each controller has its own clock. The two differ by:
+- an offset, which resets when a board restarts
+- drift of ~0.5–2.5 ms per minute
+- a sampling phase difference
+
+**Layer 1, rough alignment:** from arrival times, good to a few ms.
+
+**Layer 2, precise alignment:** for each swing:
+- normalised cross-correlation of |ω| (rotation speed, which is the same at both ends of a rigid shinai)
+- the sum of squared differences, using whole-sample shifts plus a parabola fit for sub-sample precision
+- expected accuracy ~0.1–0.3 ms
+- if it isn't sharp enough, try angular acceleration instead
+
+**Layer 3:** a line fit through the per-swing offsets gives offset + drift, kept updated by every swing. Then the tsuka samples are interpolated onto the tsuba's timestamps.
+
+**Notes:**
+- Live effects use the tsuba alone, so they need no alignment. Two-sensor results are computed after each swing.
+- After alignment, if the two sensors disagree on the rotation, that means a loose mount.
+- The user accepts tens of ms of delay for effects ("things cracking with some delay").
+
+---
+
+## Next
+
+1. **Upload the batched sketch to the tsuka board** (`SENSOR_ROLE "tsuka"`).
+2. **Connect both sensors.** Each should show 8 samples, ~200/s and 0 missing.
+3. **Record both together** (about 10 swings) into `firmware/test_data/`.
+4. **Claude:** analyse the two-sensor delivery, then try the cross-correlation alignment offline on the Mac. Measure the per-swing offset consistency and the drift.
+5. **Later:**
+   - build the alignment into the app
+   - retune swing/strike detection on sensor data
+   - the two-sensor shinai model (pivot, kensen path)
+   - a `sensor` mode on the backend
+   - "swing to identify" for first-time pairing
+6. **Still pending, other work:**
+   - the north island map art (Tsuba island, `art/newIslandMap.png`)
+   - the stray `art/reference.png`
