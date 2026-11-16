@@ -52,6 +52,8 @@ struct SensorDebugView: View {
             }
         }
         .onAppear {
+            // Keep the screen awake: a locked phone pauses the app and stops the sensor data
+            UIApplication.shared.isIdleTimerDisabled = true
             sensor.connectRemembered()
             sensor.startScan()
             strikeDetector.onStrike = { strike in
@@ -63,6 +65,7 @@ struct SensorDebugView: View {
             sensor.onSample = { [strikeDetector] in strikeDetector.process($0) }
         }
         .onDisappear {
+            UIApplication.shared.isIdleTimerDisabled = false
             sensor.stopScan()
             sensor.onSample = nil
             if sensor.isRawRecording && !sensor.isRecording { sensor.stopRawRecording() }
