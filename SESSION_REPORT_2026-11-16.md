@@ -44,7 +44,10 @@ All of it is committed locally on `hotaru-swing-minigame`. It is **not pushed**.
   - Layout: `[ver=1][n][seq u16][t0 u32] + n × [dt u16][gyro i16×3][accel i16×3]`.
 - **LED:** slow blink = waiting for the phone, solid = connected, fast flashing = BMI160 not found.
 - **Connection interval:** the sketch asks for 15–30 ms (`BLE.setConnectionInterval`).
-- **Status:** compiled and running on the tsuba board. **The tsuka board still has the old sketch.**
+- **Status:** running on both boards.
+  - **Tsuba 1B48:** BMI160 at 0x68.
+  - **Tsuka 0CA5:** BMI160 at **0x69**. Its SDO pin is pulled high, so the old sketch's fixed 0x68 never found it.
+- **Finding the IMU:** the sketch tries 0x68 and 0x69 with retries, and prints an I2C scan to Serial when no BMI160 is found (commit `48f8939`).
 
 ## 3. App
 
