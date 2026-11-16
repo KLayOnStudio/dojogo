@@ -37,7 +37,7 @@ struct SensorDebugView: View {
                     ForEach(SensorRole.allCases) { slot($0) }
                     foundSection
                     if sensor.onlyOptionalConnected {
-                        Text("TSUKA is optional. Connect the main TSUBA sensor (KendoIMU) to use sensors in a session.")
+                        Text("TSUKA is optional. Connect the main TSUBA sensor to use sensors in a session.")
                             .font(.pixelify(size: 11, weight: .bold))
                             .foregroundColor(.orange)
                     }
@@ -115,7 +115,7 @@ struct SensorDebugView: View {
             switch st?.state {
             case nil:
                 hint(role == .tsuba
-                     ? "MAIN · not connected. Tap KendoIMU below."
+                     ? "MAIN · not connected. Tap KendoIMU_tsuba (or KendoIMU) below."
                      : "OPTIONAL · adds trajectory detail. Tap KendoIMU_tsuka below.")
             case .connecting?:
                 hint("Connecting…")
@@ -144,7 +144,7 @@ struct SensorDebugView: View {
             row("DROPPED", "\(s.droppedPackets) packets", warn: s.droppedPackets > 0)
             row("TRUNCATED", "\(s.truncatedPackets)", warn: s.truncatedPackets > 0)
         }
-        row("RANGE", "±\(st.accelRangeG) g · ±2000 °/s")
+        row("RANGE", st.accelRangeG.map { "±\($0) g · ±2000 °/s" } ?? "measuring… hold still")
         row("CLIPPED", "\(s.clippedSamples) samples", warn: s.clippedSamples > 0)
         if let v = st.latest {
             row("GYRO rad/s", vec(v.gx, v.gy, v.gz))

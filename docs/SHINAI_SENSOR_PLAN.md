@@ -28,7 +28,10 @@ Let DojoGo use an IMU mounted on the shinai instead of the phone's own sensors. 
   - **`KendoIMU` = TSUBA, the main sensor.** It's required for sensor sessions, and swing/strike detection runs on it.
   - **`KendoIMU_tsuka` = TSUKA, optional.** It adds detail for trajectory reconstruction.
 - **One or two sensors:** the app decides from what's connected when the session starts (`sessionRoles`). If the tsuka drops mid-session, the session continues on the tsuba.
-- **A name containing `16g`** tells the app the sketch runs ±16 g.
+- **Firmware:** `firmware/kendoIMU/kendoIMU.ino`, one sketch for both controllers (`SENSOR_ROLE`).
+  - It advertises `KendoIMU_<role>_<last 4 hex of BT address>`, e.g. `KendoIMU_tsuba_3F2A`, so each device has a fixed ID to put on a sticker. The old plain `KendoIMU` still counts as the tsuba.
+  - ±16 g, an exact 200 Hz grid, and it only streams while connected.
+- **Accel range:** the app measures it from gravity in the first ~0.3 s (16384 counts per g at ±2 g, 2048 at ±16 g), so the packet doesn't need to carry it.
 - **Raw recording:** both streams are saved as CSV to `Documents/sensor_recordings/`:
   - columns: role, device µs, phone arrival ns, raw counts, BMI160 sensor time, temperature
   - shared from the sensor test screen

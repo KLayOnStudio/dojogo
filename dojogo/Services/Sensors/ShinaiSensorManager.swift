@@ -6,9 +6,12 @@
 // own SensorPacketDecoder → IMUPreprocessor (each controller has its own clock).
 //
 // Two sensors, each with a ROLE taken from its advertised name:
-//   "KendoIMU_tsuka" (any name containing "tsuka") → tsuka, anything else → tsuba.
-// A name containing "16g" means the sketch runs ±16 g; otherwise the legacy
-// sketch is ±2 g.
+//   any name containing "tsuka" → tsuka; anything else (KendoIMU_tsuba_3F2A,
+//   or the older plain "KendoIMU") → tsuba. See firmware/kendoIMU.
+// The KendoIMU sketch doesn't say its accel range, so the app measures it:
+// gravity reads 16384 counts at ±2 g, 2048 at ±16 g. The first ~0.3 s after
+// connecting is used for that (the median, snapped to ±2/4/8/16 g); samples
+// are only processed once the range is known. A name containing "16g" skips it.
 //
 // TSUBA is the MAIN sensor: a sensor session needs it, and swing/strike
 // detection runs on it. TSUKA is OPTIONAL, for better trajectory
@@ -93,7 +96,8 @@ final class ShinaiSensorManager: NSObject, ObservableObject, IMUSource {
         var state: LinkState
         var format: SensorWireFormat?
         var info: SensorInfo?
-        var accelRangeG: Int
+        /// nil while the app is still measuring it.
+        var accelRangeG: Int?
         var stats = Stats()
         var latest: IMUSample?
         /// Recent |ω| (rad/s), last 2 s.
@@ -156,7 +160,7 @@ final class ShinaiSensorManager: NSObject, ObservableObject, IMUSource {
 
     func startRawRecording(label: String = "test") {
         recorder.start(label: label)
-        for link in links.values where link.decoder != nil { describe(link) }
+        for link in links.values where link.decoder != nil && link.rangeKnown { describe(link) }
         isRawRecording = recorder.isRecording
         rawSampleCount = 0
     }
@@ -207,10 +211,32 @@ final class ShinaiSensorManager: NSObject, ObservableObject, IMUSource {
             self.role = role
         }
 
-        /// ±2 g for the legacy sketch unless its name says "16g"; v1 reports its own scale.
+        /// Measured from gravity at rest (KendoIMU sketch). Kept across reconnects.
+        var detectedRangeG: Int?
+        var rangeProbe: [Double] = []
+
+        var rangeKnown: Bool {
+            info != nil || format == .dojogoV1 || name.lowercased().contains("16g") || detectedRangeG != nil
+        }
+
         var accelRangeG: Int {
             if let info { return info.accelRangeG }
-            return name.lowercased().contains("16g") || format == .dojogoV1 ? 16 : 2
+            if format == .dojogoV1 || name.lowercased().contains("16g") { return 16 }
+            return detectedRangeG ?? 2
+        }
+
+        /// Median |accel| in counts over the first samples ≈ 1 g → the range, snapped to 2/4/8/16 g.
+        func probeRange(_ samples: [DecodedSample]) -> Bool {
+            for d in samples {
+                let a = d.rawCounts[3...5].map { Double($0) }
+                rangeProbe.append((a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).squareRoot())
+            }
+            guard rangeProbe.count >= 60 else { return false }
+            let median = rangeProbe.sorted()[rangeProbe.count / 2]
+            let measured = 32768 / max(median, 1)
+            detectedRangeG = [2, 4, 8, 16].min { abs(log2(Double($0) / measured)) < abs(log2(Double($1) / measured)) }
+            rangeProbe.removeAll()
+            return true
         }
 
         var scale: SensorScale {
@@ -357,7 +383,7 @@ final class ShinaiSensorManager: NSObject, ObservableObject, IMUSource {
         var next: [SensorRole: LinkStatus] = [:]
         for l in links.values {
             next[l.role] = LinkStatus(id: l.peripheral.identifier, name: l.name, state: l.state, format: l.format, info: l.info,
-                                      accelRangeG: l.accelRangeG, stats: l.stats, latest: l.latest,
+                                      accelRangeG: l.rangeKnown ? l.accelRangeG : nil, stats: l.stats, latest: l.latest,
                                       recentOmega: l.omega)
         }
         if next != status { status = next }
@@ -379,6 +405,16 @@ final class ShinaiSensorManager: NSObject, ObservableObject, IMUSource {
             if d.isClipped { l.clipped += 1 }
             if l.firstDeviceUsThisSecond == nil { l.firstDeviceUsThisSecond = d.deviceTimeUs }
             l.lastDeviceUsThisSecond = d.deviceTimeUs
+        }
+
+        // Unknown range: measure it first, then start processing with the right scale
+        if !l.rangeKnown {
+            guard l.probeRange(decoded) else { return }
+            decoder.scale = l.scale
+            l.preprocessor.reset()
+            describe(l)
+            publishStatus()
+            return
         }
 
         let isPrimary = l.role == .tsuba
@@ -506,6 +542,7 @@ extension ShinaiSensorManager: CBPeripheralDelegate {
         l.maxPacketBytes = 0
         l.lastArrival = nil
         l.omega.removeAll()
+        l.rangeProbe.removeAll()
 
         for c in service.characteristics ?? [] {
             switch c.uuid {
@@ -525,7 +562,7 @@ extension ShinaiSensorManager: CBPeripheralDelegate {
             }
         }
         l.state = .connected
-        describe(l)
+        if l.rangeKnown { describe(l) }
         publishStatus()
     }
 
