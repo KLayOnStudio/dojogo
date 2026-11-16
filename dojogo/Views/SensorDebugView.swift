@@ -134,14 +134,16 @@ struct SensorDebugView: View {
     @ViewBuilder
     private func liveRows(_ st: ShinaiSensorManager.LinkStatus) -> some View {
         let s = st.stats
-        let legacy = st.format == .legacy
+        // A batch of n samples takes n × 5 ms to fill, so gaps up to that are expected
+        let batchMs = Double(max(1, s.batchSize)) * 5
         row("RECEIVED", "\(s.samplesPerSec)/s · \(s.packetsPerSec) packets/s")
+        row("PACKETS", s.batchSize > 0 ? "\(s.batchSize) samples · \(s.maxPacketBytes) B" : "1 sample (unbatched sketch)",
+            warn: s.batchSize == 0)
         row("SENSOR CLOCK", s.deviceHz > 0 ? String(format: "%.1f Hz", s.deviceHz) : "–")
-        row("LONGEST GAP", String(format: "%.0f ms", s.maxGapMs), warn: s.maxGapMs > 40)
-        if legacy {
-            row("MISSING", "\(s.missingSamples) samples", warn: s.missingSamples > 0)
-        } else {
-            row("DROPPED", "\(s.droppedPackets) packets", warn: s.droppedPackets > 0)
+        row("LONGEST GAP", String(format: "%.0f ms", s.maxGapMs), warn: s.maxGapMs > batchMs + 40)
+        row("MISSING", "\(s.missingSamples) samples", warn: s.missingSamples > 0)
+        if s.batchSize > 0 || st.format == .dojogoV1 {
+            row("LOST PACKETS", "\(s.droppedPackets)", warn: s.droppedPackets > 0)
             row("TRUNCATED", "\(s.truncatedPackets)", warn: s.truncatedPackets > 0)
         }
         row("RANGE", st.accelRangeG.map { "±\($0) g · ±2000 °/s" } ?? "measuring… hold still")

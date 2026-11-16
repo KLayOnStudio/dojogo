@@ -3,7 +3,9 @@
 //
 // One decoder per wire format (docs/SHINAI_SENSOR_PLAN.md §5):
 //   .dojogoV1  — batched packets with sequence numbers (firmware/dojogo-sensor)
-//   .legacy    — the original KendoIMU test sketch: one 26-byte sample per packet
+//   .legacy    — the KendoIMU sketch's service. Older builds send one 26-byte
+//                sample per packet; firmware/kendoIMU now sends batched v1-layout
+//                packets (8 + 14n bytes) on the same service. Told apart by size.
 //
 // Output is still in the sensor's frame and clock; IMUPreprocessor maps it onto
 // the phone clock and estimates orientation/gravity.
@@ -47,8 +49,10 @@ final class SensorPacketDecoder {
     private(set) var packets = 0
     private(set) var droppedPackets = 0
     private(set) var truncatedPackets = 0
-    /// Legacy only (no sequence numbers): samples missing, judged from gaps in the sensor's timestamps.
+    /// Samples lost on the way: from sequence gaps (batched) or timestamp gaps (26-byte packets).
     private(set) var missingSamples = 0
+    /// Samples per packet in the latest batched packet (0 = one-sample packets).
+    private(set) var batchSize = 0
 
     /// The legacy sketch samples every 5000 µs (200 Hz).
     static let legacyPeriodUs: UInt64 = 5000
@@ -67,7 +71,7 @@ final class SensorPacketDecoder {
     }
 
     func reset() {
-        packets = 0; droppedPackets = 0; truncatedPackets = 0; missingSamples = 0
+        packets = 0; droppedPackets = 0; truncatedPackets = 0; missingSamples = 0; batchSize = 0
         lastLegacyUs = nil
         lastT32 = nil; wrapOffset = 0; lastSeq = nil
     }
@@ -76,7 +80,13 @@ final class SensorPacketDecoder {
         packets += 1
         switch format {
         case .dojogoV1: return decodeV1(data)
-        case .legacy: return decodeLegacy(data)
+        case .legacy:
+            // A batched packet: version 1, length 8 + 14n. A 26-byte packet is never that size.
+            if data.count != 26, data.count >= 22, data.u8(0) == 1,
+               data.count == 8 + 14 * Int(data.u8(1)) {
+                return decodeV1(data)
+            }
+            return decodeLegacy(data)
         }
     }
 
@@ -88,13 +98,17 @@ final class SensorPacketDecoder {
             return []
         }
         let n = Int(data.u8(1))
+        batchSize = n
         let complete = (data.count - 8) / 14
         if complete < n || data.count != 8 + 14 * n { truncatedPackets += 1 }
 
         let seq = data.u16(2)
         if let last = lastSeq {
             let gap = Int(seq &- last)
-            if gap > 1 { droppedPackets += gap - 1 }
+            if gap > 1 {
+                droppedPackets += gap - 1
+                missingSamples += (gap - 1) * max(n, 1)
+            }
         }
         lastSeq = seq
 

@@ -10,16 +10,19 @@
 // changes, so you can write it on a sticker. The serial monitor prints it at
 // startup too.
 //
-// Packet (26 bytes, the same layout the app already reads):
-//   bytes 0-3   XIAO micros() when the IMU was read (little-endian u32)
-//   bytes 4-25  BMI160 registers 0x0C-0x21, raw:
-//     4-9   gyro X/Y/Z   (i16, ±2000 °/s → 16.4 counts per °/s)
-//     10-15 accel X/Y/Z  (i16, ±16 g     → 2048 counts per g)
-//     16-18 BMI160 sensor time (24-bit, 39.0625 µs ticks)
-//     19    status, 20-23 interrupt status
-//     24-25 temperature (i16)
-// The app finds the accel range by itself (gravity at rest), so changing
-// ACCEL_RANGE below needs no app change.
+// BATCHING: Bluetooth only exchanges data every ~15–30 ms and fits only a few
+// messages each time, so one sample per message lost over half the samples
+// (test of 2026-11-16: 86 of 200 per second arrived). The sketch now samples
+// on an exact 200 Hz grid and sends BATCH samples per message.
+//
+// Packet (8 + 14 × n bytes, little-endian; DojoGo Sensor Protocol v1 layout):
+//   u8   version = 1
+//   u8   n = samples in this packet
+//   u16  sequence, +1 per packet (a gap = a lost packet)
+//   u32  t0 = XIAO micros() of the first sample
+//   n × [ u16 dt (µs since t0) · i16 gyro x,y,z · i16 accel x,y,z ]  (raw counts)
+// Gyro ±2000 °/s (16.4 counts per °/s). Accel range below; the app measures it
+// from gravity by itself, so changing ACCEL_RANGE needs no app change.
 //
 // LED: blinks while waiting for the phone, stays on while connected,
 // flashes fast if the BMI160 isn't found (check the wiring).
@@ -32,9 +35,10 @@
 #define SENSOR_ROLE   "tsuba"     // "tsuba" (main) or "tsuka" (optional)
 
 #define SAMPLE_US     5000        // 200 Hz
+#define BATCH         8           // samples per message (8 → 25 messages/s, 120 bytes each)
 
 // Accelerometer range: 0x03 = ±2 g, 0x05 = ±4 g, 0x08 = ±8 g, 0x0C = ±16 g.
-// ±2 g clips during a swing, so use ±16 g.
+// Swings reached 7.5 g in testing, so use ±16 g.
 #define ACCEL_RANGE   0x0C
 
 // ---------------- BMI160 ----------------
@@ -42,7 +46,7 @@
 #define BMI160_ADDR   0x68        // 0x69 if the module's SDO/SA0 pin is pulled high
 
 #define REG_CHIP_ID   0x00        // reads 0xD1 on a BMI160
-#define REG_DATA      0x0C        // gyro X low byte: start of the 22-byte read
+#define REG_DATA      0x0C        // gyro X/Y/Z then accel X/Y/Z: 12 bytes
 #define REG_ACC_CONF  0x40
 #define REG_ACC_RANGE 0x41
 #define REG_GYR_CONF  0x42
@@ -55,12 +59,21 @@
 
 // ---------------- BLE ----------------
 
+#define HEADER_BYTES  8
+#define SAMPLE_BYTES  14
+#define PACKET_MAX    (HEADER_BYTES + SAMPLE_BYTES * BATCH)
+
 // Same service/characteristic the app already looks for
 BLEService imuService("19B10000-E8F2-537E-4F6C-D104768A1214");
 BLECharacteristic imuCharacteristic("19B10001-E8F2-537E-4F6C-D104768A1214",
-                                    BLERead | BLENotify, 26, true);
+                                    BLERead | BLENotify, PACKET_MAX, false);
 
 String deviceName;
+
+uint8_t packet[PACKET_MAX];
+uint8_t count = 0;                // samples in the current packet
+uint32_t t0 = 0;                  // micros() of its first sample
+uint16_t sequence = 0;
 
 // --------------------------------------------------
 // BMI160 helpers
@@ -103,6 +116,23 @@ bool setupBMI160() {
 }
 
 // --------------------------------------------------
+// Packet helpers
+// --------------------------------------------------
+
+void put16(uint8_t *p, uint16_t v) { p[0] = v & 0xFF; p[1] = v >> 8; }
+void put32(uint8_t *p, uint32_t v) { put16(p, v & 0xFFFF); put16(p + 2, v >> 16); }
+
+void sendPacket() {
+  if (count == 0) return;
+  packet[0] = 1;                            // version
+  packet[1] = count;
+  put16(packet + 2, sequence++);
+  put32(packet + 4, t0);
+  imuCharacteristic.writeValue(packet, HEADER_BYTES + SAMPLE_BYTES * count);
+  count = 0;
+}
+
+// --------------------------------------------------
 // LED (the XIAO's LED is on when the pin is LOW)
 // --------------------------------------------------
 
@@ -128,7 +158,7 @@ void setup() {
   led(false);
 
   Wire.begin();
-  Wire.setClock(400000);                    // fast I2C: the 22-byte read takes ~0.6 ms
+  Wire.setClock(400000);                    // fast I2C: the 12-byte read takes ~0.4 ms
 
   if (!setupBMI160()) {
     Serial.println("BMI160 not found. Check wiring and address (0x68/0x69).");
@@ -149,6 +179,8 @@ void setup() {
 
   BLE.setLocalName(deviceName.c_str());
   BLE.setDeviceName(deviceName.c_str());
+  // Ask the phone for a 15–30 ms exchange interval (units of 1.25 ms). iOS decides.
+  BLE.setConnectionInterval(12, 24);
   BLE.setAdvertisedService(imuService);
   imuService.addCharacteristic(imuCharacteristic);
   BLE.addService(imuService);
@@ -165,29 +197,43 @@ void setup() {
 void loop() {
   BLE.poll();
 
-  uint32_t now = micros();
   bool connected = BLE.connected();
 
   // LED: solid while connected, slow blink while waiting
   led(connected || (millis() / 500) % 2 == 0);
 
-  if (!connected) return;
-
-  // Keep an exact 200 Hz grid: step the deadline by SAMPLE_US instead of
-  // restarting it from "now", so loop delays don't slow the rate down.
-  // If we fall far behind (e.g. a long BLE event), skip ahead instead of bursting.
+  static bool wasConnected = false;
   static uint32_t nextSample = 0;
+  if (!connected) {
+    wasConnected = false;
+    return;
+  }
+  if (!wasConnected) {
+    // Fresh start for each connection
+    wasConnected = true;
+    count = 0;
+    nextSample = micros();
+  }
+
+  // Exact 200 Hz grid: step the deadline by SAMPLE_US instead of restarting it
+  // from "now". Each sample keeps its real read time, so a late sample is still
+  // timed correctly. After a long stall, skip ahead instead of bursting.
+  uint32_t now = micros();
   if ((int32_t)(now - nextSample) < 0) return;
   nextSample += SAMPLE_US;
-  if ((int32_t)(now - nextSample) > (int32_t)SAMPLE_US) nextSample = now + SAMPLE_US;
+  if ((int32_t)(now - nextSample) > (int32_t)(4 * SAMPLE_US)) nextSample = now + SAMPLE_US;
 
-  uint8_t packet[26];
-  if (!readRegisters(REG_DATA, packet + 4, 22)) return;
+  uint8_t imu[12];
+  if (!readRegisters(REG_DATA, imu, 12)) return;
 
-  packet[0] = now & 0xFF;
-  packet[1] = (now >> 8) & 0xFF;
-  packet[2] = (now >> 16) & 0xFF;
-  packet[3] = (now >> 24) & 0xFF;
+  // dt is 16-bit (max 65 ms): send early if a stall pushed this sample too far from t0
+  if (count > 0 && (now - t0) > 60000) sendPacket();
+  if (count == 0) t0 = now;
 
-  imuCharacteristic.writeValue(packet, sizeof(packet));
+  uint8_t *s = packet + HEADER_BYTES + SAMPLE_BYTES * count;
+  put16(s, (uint16_t)(now - t0));
+  memcpy(s + 2, imu, 12);                   // gyro x,y,z then accel x,y,z, as the BMI160 stores them
+  count++;
+
+  if (count == BATCH) sendPacket();
 }

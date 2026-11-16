@@ -85,6 +85,8 @@ final class ShinaiSensorManager: NSObject, ObservableObject, IMUSource {
         var truncatedPackets = 0
         var clippedSamples = 0
         var maxPacketBytes = 0
+        /// Samples per packet (0 = the older one-sample sketch).
+        var batchSize = 0
     }
 
     enum LinkState: Equatable { case connecting, connected, reconnecting }
@@ -370,6 +372,7 @@ final class ShinaiSensorManager: NSObject, ObservableObject, IMUSource {
         l.stats.droppedPackets = l.decoder?.droppedPackets ?? 0
         l.stats.missingSamples = l.decoder?.missingSamples ?? 0
         l.stats.truncatedPackets = l.decoder?.truncatedPackets ?? 0
+        l.stats.batchSize = l.decoder?.batchSize ?? 0
         l.stats.clippedSamples = l.clipped
         l.stats.maxPacketBytes = l.maxPacketBytes
         l.samplesThisSecond = 0
