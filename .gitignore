@@ -31,3 +31,4 @@ local.settings.json
 # Environment variables
 .env
 .env.local
+firmware/test_data/plots/
