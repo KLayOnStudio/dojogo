@@ -108,7 +108,9 @@ def still_mask(g, a, w_thr=np.radians(8), a_thr=0.05, a_std_max=0.015, min_s=0.4
     an = np.linalg.norm(a, axis=1)
     k = 41  # 0.2 s local variability
     pad = lambda x: np.convolve(x, np.ones(k) / k, mode='same')
-    a_std = np.sqrt(np.maximum(pad(an ** 2) - pad(an) ** 2, 0))
+    # Local variation of the acceleration VECTOR, not just its size: a sideways
+    # slide barely changes |a| (1 g down + 0.1 g sideways ≈ 1.005 g) but does move the vector.
+    a_std = np.sqrt(sum(np.maximum(pad(a[:, i] ** 2) - pad(a[:, i]) ** 2, 0) for i in range(3)))
     m = (pad(w) < w_thr) & (np.abs(an - ref) < a_thr) & (a_std < a_std_max)
     # keep runs >= min_s
     out = np.zeros_like(m)
@@ -239,7 +241,7 @@ def main():
     C = aligned_streams(args.cal) if args.cal else S
     if args.cal:
         print(f"calibration from {os.path.basename(args.cal)}")
-    still_cal = still_mask(C['gA'], C['aA'], a_thr=0.1, min_s=0.8)
+    still_cal = still_mask(C['gA'], C['aA'], a_thr=0.1, a_std_max=0.03, min_s=0.8)
     bA, sA, nA = calibrate_accel(C['aA'], still_cal)
     aA = (S['aA'] - bA) * sA * G
     print(f"calibration tsuba: {nA} orientations, bias {np.round(bA * G, 3)} m/s², scale {np.round(sA, 4)}")
