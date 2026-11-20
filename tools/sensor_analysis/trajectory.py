@@ -1,6 +1,8 @@
 # Trajectory reconstruction from a raw two-sensor recording (firmware/test_data).
 #
-# Usage: /usr/local/bin/python3 tools/sensor_analysis/trajectory.py <recording.csv> [--tip 0.30]
+# Usage: /usr/local/bin/python3 tools/sensor_analysis/trajectory.py <recording.csv> [--tip 0.30] [--cal <calibration.csv>]
+#   --cal: take the accelerometer calibration from another recording (e.g. an earlier
+#          6-face recording with the sensors still powered on), instead of this one.
 #
 # Steps
 #   1. Align the tsuka clock onto the tsuba clock (|w| cross-correlation, as windows.py).
@@ -99,13 +101,15 @@ def aligned_streams(path):
 
 # ---------------------------------------------------------------- still periods + calibration
 
-def still_mask(g, a, w_thr=np.radians(8), a_thr=0.05, min_s=0.4):
+def still_mask(g, a, w_thr=np.radians(8), a_thr=0.05, a_std_max=0.015, min_s=0.4, ref=1.0):
+    """Still = little rotation, |a| near `ref` g, little local variation, for min_s seconds.
+    Hand-held stillness (touching the board) has a_std ~0.01 g, so 0.015 is allowed."""
     w = np.linalg.norm(g, axis=1)
     an = np.linalg.norm(a, axis=1)
     k = 41  # 0.2 s local variability
     pad = lambda x: np.convolve(x, np.ones(k) / k, mode='same')
     a_std = np.sqrt(np.maximum(pad(an ** 2) - pad(an) ** 2, 0))
-    m = (pad(w) < w_thr) & (np.abs(an - np.median(an)) < a_thr) & (a_std < 0.01)
+    m = (pad(w) < w_thr) & (np.abs(an - ref) < a_thr) & (a_std < a_std_max)
     # keep runs >= min_s
     out = np.zeros_like(m)
     idx = np.where(m)[0]
@@ -221,6 +225,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('csv')
     ap.add_argument('--tip', type=float, default=0.30, help='virtual tip distance beyond the tsuba (m)')
+    ap.add_argument('--cal', help='recording to take the accelerometer calibration from')
     args = ap.parse_args()
 
     S = aligned_streams(args.csv)
@@ -229,16 +234,26 @@ def main():
     print(f"{os.path.basename(args.csv)}: {t[-1]:.1f} s, two sensors: {two}"
           + (f", tsuka lag {S['lag_ms']:+.2f} ms" if two else ""))
 
-    still = still_mask(S['gA'], S['aA'])
-    bA, sA, nA = calibrate_accel(S['aA'], still)
+    # Pass 1 (loose, uncalibrated): the calibration faces. Before calibration a face
+    # can read 0.95–1.05 g, so allow ±0.1 g and require ≥0.8 s.
+    C = aligned_streams(args.cal) if args.cal else S
+    if args.cal:
+        print(f"calibration from {os.path.basename(args.cal)}")
+    still_cal = still_mask(C['gA'], C['aA'], a_thr=0.1, min_s=0.8)
+    bA, sA, nA = calibrate_accel(C['aA'], still_cal)
     aA = (S['aA'] - bA) * sA * G
     print(f"calibration tsuba: {nA} orientations, bias {np.round(bA * G, 3)} m/s², scale {np.round(sA, 4)}")
     if two:
-        bK, sK, nK = calibrate_accel(S['aK'], still)
+        bK, sK, nK = calibrate_accel(C['aK'], still_cal)
         aK = (S['aK'] - bK) * sK * G
         print(f"calibration tsuka: {nK} orientations, bias {np.round(bK * G, 3)} m/s², scale {np.round(sK, 4)}")
         if min(nA, nK) < 4:
             print("  (fewer than 4 still orientations: only a common scale was fitted; do the 6-face step)")
+
+    # Pass 2 (calibrated): still moments between moves, |a| within 0.03 g of 1 g
+    still = still_mask(S['gA'], aA / G, a_thr=0.03, min_s=0.3)
+    if two:
+        still &= still_mask(S['gK'], aK / G, a_thr=0.03, min_s=0.3)
 
     gA = S['gA'] - gyro_bias(S['gA'], still)
     if two:
