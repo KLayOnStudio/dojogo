@@ -21,25 +21,28 @@ enum WorldLayout {
 
     /// Where the voyage boat waits, in each island's own coordinates.
     static let homeBoat = CGPoint(x: 0.13, y: 0.22)
-    static let northBoat = CGPoint(x: 0.68, y: 0.70)       // moored at the dock
+    // North island positions are tuned to the Tsuba island art (art/tsubashimaSprite.png):
+    // map pixel (u, v) on its 64×96 grid → x = (u·9.10 − 90.3) / 402, y = v / 96
+    // (art shown at screen height on a 402×874 pt screen; columns ~0–9 and ~55–63 are off screen).
+    static let northBoat = CGPoint(x: 0.704, y: 0.771)     // moored beside the dock rocks (u 41, v 74)
     /// Off the south port, where the long voyage leg ends before gliding in to the dock.
-    static let northOffshore = CGPoint(x: 0.62, y: 0.84)
+    static let northOffshore = CGPoint(x: 0.681, y: 0.844)   // u 40, v 81
     /// Where the lit sea route north ends (north island coordinates); the island
     /// past it stays dark until a shimenawa is hung at the dock.
-    static let northMistY: CGFloat = 0.77
+    static let northMistY: CGFloat = 0.80                  // v 77, just below the moored boat
     /// Where the avatar stands to board at home (avatar draws +30 pt to the right of this).
     static let homeDock = CGPoint(x: 0.16, y: 0.24)
 
     /// The two rocks at the dock (art/dockRocks.png): hanging the shimenawa between
     /// them is what lets you land. Center of the art, in north island coordinates.
-    static let northDockRocks = CGPoint(x: 0.52, y: 0.645)
+    static let northDockRocks = CGPoint(x: 0.477, y: 0.729)  // in the surf below the south shore (u 31, v 70)
     /// Where the avatar stands once landed: on the dock at the land end of the pier
     /// (north island coordinates, avatar center).
-    static let northDockStand = CGPoint(x: 0.56, y: 0.56)
+    static let northDockStand = CGPoint(x: 0.567, y: 0.646)  // on the shore above the rocks (u 35, v 62)
     /// The dock's stage: the island's first, lit together with the port.
     static let northDockStageId = 101
     /// Center of the pool of light the shimenawa opens around the port (north island coordinates).
-    static let northPortLight = CGPoint(x: 0.49, y: 0.62)
+    static let northPortLight = CGPoint(x: 0.477, y: 0.667)  // u 31, v 64
 
     /// Voyage waypoints, in WORLD units: the boat rounds the home island's
     /// north-west shore (bending past `homeSailBend`) to `homeSailTop`, just
@@ -47,7 +50,7 @@ enum WorldLayout {
     static let homeSailTop = CGPoint(x: 0.5, y: -0.04)
     static let homeSailBend = CGPoint(x: 0.15, y: -0.05)
     /// Straight below the north island's pier, where a voyage home starts out.
-    static let northSailBottom = CGPoint(x: 0.5, y: 0.88 + northIslandOffsetY)
+    static let northSailBottom = CGPoint(x: 0.5, y: 0.90 + northIslandOffsetY)
 
     /// World position (screen units, home map at 0…1) of a point on an island.
     static func world(_ p: CGPoint, on island: Island) -> CGPoint {
@@ -116,7 +119,7 @@ extension Stage {
             description: "The shrine by the pier has waited in the dark. Bring it light.",
             swingsRequired: 100,
             cueConfig: CueConfigValues(interSwingSec: 2.0, useRandomInterval: false, randomRangeMin: 2.0, randomRangeMax: 4.0),
-            mapPosition: CGPoint(x: 0.38, y: 0.58),     // at the dock: the island's first stage, inside the port light
+            mapPosition: CGPoint(x: 0.344, y: 0.594),   // south-west shore by the dock (u 25, v 57), inside the port light
             candlesRequired: 1,
             goals: [.hotaru(5)]                         // 15 clean swings at best
         ),
@@ -138,7 +141,7 @@ extension Stage {
             description: "Quick cues on the old stones. Strike clean.",
             swingsRequired: 300,
             cueConfig: CueConfigValues(interSwingSec: 1.0, useRandomInterval: true, randomRangeMin: 0.8, randomRangeMax: 1.5),
-            mapPosition: CGPoint(x: 0.51, y: 0.18),
+            mapPosition: CGPoint(x: 0.772, y: 0.333),   // upper right of the island (u 44, v 32); was under the top bar
             candlesRequired: 3,
             goals: [.hotaru(10), .swings(300)]          // placeholder until the gate is built
         ),

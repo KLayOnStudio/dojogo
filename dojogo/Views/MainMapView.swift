@@ -107,7 +107,9 @@ struct MainMapView: View {
                         }
                     })
 
-                Image("newIslandMap")
+                // The north island: the user's Tsuba island art (art/tsubashimaSprite.png,
+                // 64×96, transparent sea) over the shared ocean
+                Image("tsubashimaSprite")
                     .interpolation(.none)
                     .resizable()
                     .scaledToFill()

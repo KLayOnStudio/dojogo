@@ -312,5 +312,6 @@ let pierTop = pierRow - 1
 for y in pierTop..<(pierTop + 8) {
     for x in 32...34 { map[y][x] = (y % 2 == 0) ? plank : plank2 }
 }
-imageset("newIslandMap", map, base: 16, scales: [1])
+// Superseded by the hand-drawn Tsuba island (art/tsubashimaSprite.png); kept for reference only
+// imageset("newIslandMap", map, base: 16, scales: [1])
 print("pier top row:", pierTop)
