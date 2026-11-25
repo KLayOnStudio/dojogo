@@ -82,10 +82,31 @@ struct WorldFogView: View, Animatable {
     let origin: CGPoint   // world point (screen units) at this view's top-left
     var portLight: CGFloat
     var boatLight: CGPoint? = nil
+    /// North island areas lit by clearing stages (world points): fully lit ones, and the
+    /// newest ones fading in with `newAreaAmount` 0 → 1.
+    var areaLights: [CGPoint] = []
+    var newAreaLights: [CGPoint] = []
+    var newAreaAmount: CGFloat = 1
 
-    var animatableData: CGFloat {
-        get { portLight }
-        set { portLight = newValue }
+    var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { AnimatablePair(portLight, newAreaAmount) }
+        set { portLight = newValue.first; newAreaAmount = newValue.second }
+    }
+
+    /// A soft ellipse of light around a world point, sized to the island art.
+    private func pool(_ ctx: GraphicsContext, at p: CGPoint, rx rxFrac: CGFloat, ry ryFrac: CGFloat, amount: CGFloat) {
+        guard amount > 0 else { return }
+        var ctx = ctx
+        let c = CGPoint(x: (p.x - origin.x) * screen.width, y: (p.y - origin.y) * screen.height)
+        let rx = rxFrac * screen.width * amount * WorldLayout.northArtScale
+        let ry = ryFrac * screen.height * amount * WorldLayout.northArtScale
+        ctx.translateBy(x: c.x, y: c.y)
+        ctx.scaleBy(x: 1, y: ry / rx)
+        ctx.fill(Path(ellipseIn: CGRect(x: -rx, y: -rx, width: 2 * rx, height: 2 * rx)),
+                 with: .radialGradient(Gradient(stops: [.init(color: .black, location: 0),
+                                                        .init(color: .black, location: 0.55),
+                                                        .init(color: .black.opacity(0), location: 1)]),
+                                       center: .zero, startRadius: 0, endRadius: rx))
     }
 
     var body: some View {
@@ -113,20 +134,12 @@ struct WorldFogView: View, Animatable {
                                                center: c, startRadius: 0, endRadius: r))
             }
 
-            guard portLight > 0 else { return }
+            // Areas opened by clearing stages
+            for p in areaLights { pool(ctx, at: p, rx: 0.24, ry: 0.13, amount: 1) }
+            for p in newAreaLights { pool(ctx, at: p, rx: 0.24, ry: 0.13, amount: newAreaAmount) }
+
             // The port: an ellipse of light, solid in the middle, soft at the rim
-            let port = WorldLayout.world(WorldLayout.northPortLight, on: .north)
-            let c = CGPoint(x: (port.x - origin.x) * screen.width, y: (port.y - origin.y) * screen.height)
-            // Sized to the island art, which is drawn at northArtScale
-            let rx = 0.30 * screen.width * portLight * WorldLayout.northArtScale
-            let ry = 0.16 * screen.height * portLight * WorldLayout.northArtScale
-            ctx.translateBy(x: c.x, y: c.y)
-            ctx.scaleBy(x: 1, y: ry / rx)
-            ctx.fill(Path(ellipseIn: CGRect(x: -rx, y: -rx, width: 2 * rx, height: 2 * rx)),
-                     with: .radialGradient(Gradient(stops: [.init(color: .black, location: 0),
-                                                            .init(color: .black, location: 0.55),
-                                                            .init(color: .black.opacity(0), location: 1)]),
-                                           center: .zero, startRadius: 0, endRadius: rx))
+            pool(ctx, at: WorldLayout.world(WorldLayout.northPortLight, on: .north), rx: 0.30, ry: 0.16, amount: portLight)
         }
         .allowsHitTesting(false)
     }
@@ -427,5 +440,48 @@ struct MistBarrierView: View {
             }
         }
         .allowsHitTesting(false)
+    }
+}
+
+// MARK: - Forest (placeholder)
+
+/// The south-west forest on the north island, where the log stage will be: a
+/// cluster of code-drawn pixel pines until real art exists. Tapping shows a note.
+struct ForestPlaceholderView: View {
+    let showNote: Bool
+    let onTap: () -> Void
+
+    private static let px: CGFloat = 4            // points per pixel (sharp on 3× screens)
+    private static let dark = Color(red: 0.12, green: 0.33, blue: 0.22)
+    private static let mid = Color(red: 0.18, green: 0.45, blue: 0.28)
+    private static let trunk = Color(red: 0.36, green: 0.24, blue: 0.15)
+    /// Trees: (x, y of the trunk base in pixels, height in pixels)
+    private static let trees: [(Int, Int, Int)] = [(4, 16, 11), (11, 13, 13), (18, 17, 10), (8, 21, 9), (15, 22, 9)]
+
+    var body: some View {
+        Button(action: onTap) {
+            VStack(spacing: 2) {
+                Canvas { ctx, _ in
+                    let p = Self.px
+                    for (x, base, h) in Self.trees.sorted(by: { $0.1 < $1.1 }) {
+                        ctx.fill(Path(CGRect(x: CGFloat(x) * p, y: CGFloat(base - 2) * p, width: p, height: 2 * p)),
+                                 with: .color(Self.trunk))
+                        for row in 0..<(h - 2) {
+                            let half = (row + 2) / 3
+                            let y = CGFloat(base - h + row) * p
+                            ctx.fill(Path(CGRect(x: CGFloat(x - half) * p, y: y, width: CGFloat(2 * half + 1) * p, height: p)),
+                                     with: .color(row % 3 == 2 ? Self.dark : Self.mid))
+                        }
+                    }
+                }
+                .frame(width: 23 * Self.px, height: 23 * Self.px)
+
+                Text(showNote ? "FOREST · coming soon" : "FOREST")
+                    .font(.pixelify(size: 10, weight: .bold))
+                    .foregroundColor(.white.opacity(0.85))
+                    .shadow(color: .black, radius: 2)
+            }
+        }
+        .buttonStyle(.plain)
     }
 }

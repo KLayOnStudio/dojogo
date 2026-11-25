@@ -34,6 +34,12 @@ struct MainMapView: View {
     /// The avatar on the north island (north island coordinates): steps ashore at the
     /// dock, then walks up the island to the SHORE gate.
     @State private var northAvatar: CGPoint = WorldLayout.northUpStand
+    /// North island areas lit by clearing stages ("102", "103", "forest"); the newest
+    /// ones fade in with `newNorthAmount`.
+    @State private var northLit: [String] = []
+    @State private var newNorthLit: [String] = []
+    @State private var newNorthAmount: CGFloat = 1
+    @State private var showForestNote = false
     @State private var shimenawaHeld = 0
     /// North island stages: candles lit and hotaru formed per stage id, and the stage entered (close up).
     @State private var litCandles: [Int: Int] = [:]
@@ -131,7 +137,10 @@ struct MainMapView: View {
                 // The layer is 4×5 screens centered on the home map and lifted half a screen,
                 // so its top-left is world (-1.5, -2.5).
                 WorldFogView(screen: geometry.size, origin: CGPoint(x: -1.5, y: -2.5), portLight: portLight,
-                             boatLight: boatLightPoint)
+                             boatLight: boatLightPoint,
+                             areaLights: northLit.map { WorldLayout.world(northSpot($0), on: .north) },
+                             newAreaLights: newNorthLit.map { WorldLayout.world(northSpot($0), on: .north) },
+                             newAreaAmount: newNorthAmount)
                     .frame(width: geometry.size.width * 4, height: geometry.size.height * 5)
                     .offset(y: -geometry.size.height / 2)
 
@@ -656,6 +665,7 @@ struct MainMapView: View {
                 hotaruHeld = LocalStorageService.shared.getHotaruCount(for: hotaruUserId)
                 lastSessionReport = LocalStorageService.shared.getLastSessionReport(for: userId)
                 stageHotaru = LocalStorageService.shared.getStageHotaru(for: hotaruUserId)
+                updateNorthReveals(animated: true)
                 // Move avatar to current stage after progress update
                 if let current = self.currentStage {
                     withAnimation(.easeInOut(duration: 0.4)) {
@@ -809,6 +819,53 @@ struct MainMapView: View {
         awaitingLanding = currentIsland == .north && !landedIslands.contains(Island.north.rawValue)
         portLight = landedIslands.contains(Island.north.rawValue) ? 1 : 0
         camera = .at(currentIsland)
+        updateNorthReveals(animated: false)
+    }
+
+    // MARK: - North island: areas revealed by clearing stages
+
+    /// SHORE cleared → the north-west gate (102) and the forest light up;
+    /// the north-west gate cleared → the east gate (103).
+    private func northRevealed() -> [String] {
+        func cleared(_ id: Int) -> Bool {
+            guard let stage = Stage.northIslandStages.first(where: { $0.id == id }) else { return false }
+            return stage.goalsMet(swings: stageSwings[id] ?? 0, hotaru: stageHotaru[id] ?? 0)
+        }
+        guard landedIslands.contains(Island.north.rawValue) else { return [] }
+        var keys: [String] = []
+        if cleared(101) { keys += ["102", "forest"] }
+        if cleared(102) { keys += ["103"] }
+        return keys
+    }
+
+    /// North island coordinates of a revealed area.
+    private func northSpot(_ key: String) -> CGPoint {
+        if key == "forest" { return WorldLayout.northForest }
+        return Stage.northIslandStages.first { String($0.id) == key }?.mapPosition ?? WorldLayout.northPortLight
+    }
+
+    /// 0…1: how visible a north stage (or the forest) is. SHORE shows with the port light.
+    private func northVisibility(_ key: String) -> Double {
+        if key == String(WorldLayout.northDockStageId) { return Double(portLight) }
+        if newNorthLit.contains(key) { return Double(newNorthAmount) }
+        return northLit.contains(key) ? 1 : 0
+    }
+
+    /// Light up newly revealed areas: fading in when it just happened (back from a
+    /// session), straight away when loading.
+    private func updateNorthReveals(animated: Bool) {
+        let keys = northRevealed()
+        let fresh = keys.filter { !northLit.contains($0) && !newNorthLit.contains($0) }
+        guard animated, !fresh.isEmpty else {
+            northLit = keys
+            newNorthLit = []
+            newNorthAmount = 1
+            return
+        }
+        northLit = keys.filter { !fresh.contains($0) }
+        newNorthLit = fresh
+        newNorthAmount = 0
+        withAnimation(.easeOut(duration: 1.8).delay(0.6)) { newNorthAmount = 1 }
     }
 
     #if DEBUG
@@ -1185,9 +1242,17 @@ struct MainMapView: View {
                                   withAnimation(.easeInOut(duration: 0.2)) { shrineFocusStage = stage }
                               })
                     .position(x: stage.mapPosition.x * size.width, y: stage.mapPosition.y * size.height)
-                    .opacity(inLight ? Double(portLight) : 0)
-                    .allowsHitTesting(inLight && portLight > 0)
+                    .opacity(northVisibility(String(stage.id)))
+                    .allowsHitTesting(northVisibility(String(stage.id)) > 0)
             }
+
+            // The forest on the south-west: the log stage's place (placeholder until it's built)
+            ForestPlaceholderView(showNote: showForestNote) {
+                withAnimation(.easeInOut(duration: 0.2)) { showForestNote.toggle() }
+            }
+            .position(x: WorldLayout.northForest.x * size.width, y: WorldLayout.northForest.y * size.height)
+            .opacity(northVisibility("forest"))
+            .allowsHitTesting(northVisibility("forest") > 0)
 
             // The two rocks at the dock; once the shimenawa hangs between them,
             // this island is open to you. Dim in the dark until the port is lit.

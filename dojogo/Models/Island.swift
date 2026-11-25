@@ -40,6 +40,8 @@ enum WorldLayout {
     static let northDockStand = northPixel(44, 63)          // stepping ashore: on the sand by the rocks
     /// Where the avatar walks to after stepping ashore: up on the island, beside the SHORE gate.
     static let northUpStand = northPixel(46, 56)
+    /// The forest on the south-west: the log stage's place (placeholder for now).
+    static let northForest = northPixel(15, 53)
     /// The dock's stage: the island's first, lit together with the port.
     static let northDockStageId = 101
     /// Center of the pool of light the shimenawa opens around the port (north island coordinates).
@@ -148,7 +150,7 @@ extension Stage {
             description: "Shifting rhythm under the pines. Stay ready.",
             swingsRequired: 200,
             cueConfig: CueConfigValues(interSwingSec: 1.5, useRandomInterval: true, randomRangeMin: 1.2, randomRangeMax: 2.0),
-            mapPosition: WorldLayout.northPixel(19, 35),  // upper left of the island
+            mapPosition: WorldLayout.northPixel(17, 38),  // north-west of the island; revealed by clearing SHORE
             candlesRequired: 3,
             goals: [.hotaru(8), .swings(200)]           // placeholder until the gate is built
         ),
@@ -159,7 +161,7 @@ extension Stage {
             description: "Quick cues on the old stones. Strike clean.",
             swingsRequired: 300,
             cueConfig: CueConfigValues(interSwingSec: 1.0, useRandomInterval: true, randomRangeMin: 0.8, randomRangeMax: 1.5),
-            mapPosition: WorldLayout.northPixel(44, 32),  // upper right of the island
+            mapPosition: WorldLayout.northPixel(51, 46),  // east of the island; revealed by clearing the north-west gate
             candlesRequired: 3,
             goals: [.hotaru(10), .swings(300)]          // placeholder until the gate is built
         ),
