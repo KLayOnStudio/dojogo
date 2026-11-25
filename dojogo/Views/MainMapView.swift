@@ -109,12 +109,15 @@ struct MainMapView: View {
 
                 // The north island: the user's Tsuba island art (art/tsubashimaSprite.png,
                 // 64×96, transparent sea) over the shared ocean
+                // Drawn smaller than full screen (northArtScale) so the whole island shows
+                // with ocean on the sides; not clipped, so its edges aren't cut.
                 Image("tsubashimaSprite")
                     .interpolation(.none)
                     .resizable()
                     .scaledToFill()
                     .frame(width: geometry.size.width, height: geometry.size.height)
-                    .clipped()
+                    .scaleEffect(WorldLayout.northArtScale,
+                                 anchor: UnitPoint(x: WorldLayout.northArtAnchor.x, y: WorldLayout.northArtAnchor.y))
                     .ignoresSafeArea()
                     .offset(y: WorldLayout.northIslandOffsetY * geometry.size.height)
                     .onTapGesture {

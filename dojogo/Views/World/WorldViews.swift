@@ -117,8 +117,9 @@ struct WorldFogView: View, Animatable {
             // The port: an ellipse of light, solid in the middle, soft at the rim
             let port = WorldLayout.world(WorldLayout.northPortLight, on: .north)
             let c = CGPoint(x: (port.x - origin.x) * screen.width, y: (port.y - origin.y) * screen.height)
-            let rx = 0.30 * screen.width * portLight
-            let ry = 0.16 * screen.height * portLight
+            // Sized to the island art, which is drawn at northArtScale
+            let rx = 0.30 * screen.width * portLight * WorldLayout.northArtScale
+            let ry = 0.16 * screen.height * portLight * WorldLayout.northArtScale
             ctx.translateBy(x: c.x, y: c.y)
             ctx.scaleBy(x: 1, y: ry / rx)
             ctx.fill(Path(ellipseIn: CGRect(x: -rx, y: -rx, width: 2 * rx, height: 2 * rx)),
@@ -387,7 +388,9 @@ struct FlyingKeepsakeView: View, Animatable {
 /// pixel (50% larger than the kobune's 4/3; whole screen pixels, so still sharp).
 enum DockRocksArt {
     static let pixels = CGSize(width: 80, height: 24)
-    static let pointsPerPixel: CGFloat = 2
+    /// 4/3: the same size relative to the island as the approved 2 pt/px was before the
+    /// island art was drawn at northArtScale (2 × 0.66 ≈ 4/3), and still sharp on 3× screens.
+    static let pointsPerPixel: CGFloat = 4.0 / 3
     static let size = CGSize(width: pixels.width * pointsPerPixel,
                              height: pixels.height * pointsPerPixel)
     /// Middle of the hung rope, in art pixels: where the flying shimenawa lands.
