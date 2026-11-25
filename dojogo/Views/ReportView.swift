@@ -15,6 +15,9 @@ struct ReportView: View {
     @State private var currentStreak = 0
     @State private var isLoading = true
     @State private var showVisualization = false
+    #if DEBUG
+    @State private var motionExportURL: URL?
+    #endif
     @State private var showTrajectory = false
     @State private var showShareOptions = false
     @State private var shareBackgroundColor: Color = .black
@@ -223,6 +226,19 @@ struct ReportView: View {
                                 .transition(.opacity.combined(with: .scale(scale: 0.95)))
                         }
 
+                        #if DEBUG
+                        // Debug builds only: share this session's motion samples as a CSV
+                        if let url = motionExportURL {
+                            ShareLink(item: url) {
+                                Text("EXPORT MOTION CSV (DEBUG)")
+                                    .font(.pixelify(size: 12, weight: .bold))
+                                    .foregroundColor(.yellow)
+                                    .padding(.vertical, 10)
+                            }
+                            .padding(.top, 8)
+                        }
+                        #endif
+
                         Spacer()
                             .frame(height: 20)
 
@@ -375,6 +391,11 @@ struct ReportView: View {
             actualSwings = "\(session.swingCount)"
             submitSessionData()
             saveSessionReport()
+            #if DEBUG
+            motionExportURL = SessionMotionExport.write(samples: gameViewModel.imuSamples,
+                                                        mode: session.sensorMode,
+                                                        cues: gameViewModel.cueEvents)
+            #endif
         }
     }
 
