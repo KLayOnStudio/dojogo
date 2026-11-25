@@ -388,9 +388,8 @@ struct FlyingKeepsakeView: View, Animatable {
 /// pixel (50% larger than the kobune's 4/3; whole screen pixels, so still sharp).
 enum DockRocksArt {
     static let pixels = CGSize(width: 80, height: 24)
-    /// 4/3: the same size relative to the island as the approved 2 pt/px was before the
-    /// island art was drawn at northArtScale (2 × 0.66 ≈ 4/3), and still sharp on 3× screens.
-    static let pointsPerPixel: CGFloat = 4.0 / 3
+    /// 8/3 (user, 2026-11-25: twice as long and tall as 4/3); sharp on 3× screens.
+    static let pointsPerPixel: CGFloat = 8.0 / 3
     static let size = CGSize(width: pixels.width * pointsPerPixel,
                              height: pixels.height * pointsPerPixel)
     /// Middle of the hung rope, in art pixels: where the flying shimenawa lands.

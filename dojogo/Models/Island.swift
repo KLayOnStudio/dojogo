@@ -23,25 +23,27 @@ enum WorldLayout {
     static let homeBoat = CGPoint(x: 0.13, y: 0.22)
     // North island positions are pixels (u, v) on the Tsuba island art
     // (art/tsubashimaSprite.png, 64×96), converted by `northPixel`.
-    static let northBoat = northPixel(46, 74)               // moored to the right of the dock rocks
+    static let northBoat = northPixel(55, 76)               // moored to the right of the dock rocks
     /// Off the south port, where the long voyage leg ends before gliding in to the dock.
-    static let northOffshore = northPixel(40, 81)
+    static let northOffshore = northPixel(50, 85)
     /// Where the lit sea route north ends (north island coordinates); the island
     /// past it stays dark until a shimenawa is hung at the dock.
-    static let northMistY: CGFloat = northPixel(0, 77).y     // just below the moored boat
+    static let northMistY: CGFloat = northPixel(0, 80).y     // just below the moored boat
     /// Where the avatar stands to board at home (avatar draws +30 pt to the right of this).
     static let homeDock = CGPoint(x: 0.16, y: 0.24)
 
     /// The two rocks at the dock (art/dockRocks.png): hanging the shimenawa between
     /// them is what lets you land. Center of the art, in north island coordinates.
-    static let northDockRocks = northPixel(31, 70)          // in the surf below the south shore
+    static let northDockRocks = northPixel(31, 72)          // in the surf below the south shore
     /// Where the avatar stands once landed: on the dock at the land end of the pier
     /// (north island coordinates, avatar center).
-    static let northDockStand = northPixel(35, 62)          // on the shore above the rocks
+    static let northDockStand = northPixel(44, 63)          // stepping ashore: on the sand by the rocks
+    /// Where the avatar walks to after stepping ashore: up on the island, beside the SHORE gate.
+    static let northUpStand = northPixel(46, 56)
     /// The dock's stage: the island's first, lit together with the port.
     static let northDockStageId = 101
     /// Center of the pool of light the shimenawa opens around the port (north island coordinates).
-    static let northPortLight = northPixel(31, 64)
+    static let northPortLight = northPixel(32, 64)
 
     /// Voyage waypoints, in WORLD units: the boat rounds the home island's
     /// north-west shore (bending past `homeSailBend`) to `homeSailTop`, just
@@ -49,7 +51,7 @@ enum WorldLayout {
     static let homeSailTop = CGPoint(x: 0.5, y: -0.04)
     static let homeSailBend = CGPoint(x: 0.15, y: -0.05)
     /// Straight below the north island's pier, where a voyage home starts out.
-    static let northSailBottom = CGPoint(x: 0.5, y: northPixel(32, 86).y + northIslandOffsetY)
+    static let northSailBottom = CGPoint(x: 0.5, y: northPixel(32, 90).y + northIslandOffsetY)
 
     /// The north island art is drawn at this fraction of full-screen height, around
     /// `northArtAnchor`, so the whole island shows with ocean on both sides.
@@ -135,7 +137,7 @@ extension Stage {
             description: "The shrine by the pier has waited in the dark. Bring it light.",
             swingsRequired: 100,
             cueConfig: CueConfigValues(interSwingSec: 2.0, useRandomInterval: false, randomRangeMin: 2.0, randomRangeMax: 4.0),
-            mapPosition: WorldLayout.northPixel(25, 57),  // south-west shore by the dock, inside the port light
+            mapPosition: WorldLayout.northPixel(33, 57),  // the green south tip, above the dock, inside the port light
             candlesRequired: 1,
             goals: [.hotaru(5)]                         // 15 clean swings at best
         ),

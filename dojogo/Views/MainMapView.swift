@@ -31,6 +31,9 @@ struct MainMapView: View {
     @State private var portLight: CGFloat = 0
     /// From tying the shimenawa until the boat has docked (hides the offshore bubble).
     @State private var isLanding = false
+    /// The avatar on the north island (north island coordinates): steps ashore at the
+    /// dock, then walks up the island to the SHORE gate.
+    @State private var northAvatar: CGPoint = WorldLayout.northUpStand
     @State private var shimenawaHeld = 0
     /// North island stages: candles lit and hotaru formed per stage id, and the stage entered (close up).
     @State private var litCandles: [Int: Int] = [:]
@@ -971,10 +974,19 @@ struct MainMapView: View {
             }
             withAnimation(.easeOut(duration: 1.2)) { portLight = 1 }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) {
-                // Step ashore
+                // Step ashore, then walk up the island
+                northAvatar = WorldLayout.northDockStand
                 withAnimation(.easeInOut(duration: 0.6)) { awaitingLanding = false }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { isLanding = false }
+                walkUpNorthIsland(after: 0.7)
             }
+        }
+    }
+
+    /// The avatar walks from the dock up to the SHORE gate.
+    private func walkUpNorthIsland(after delay: Double) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+            withAnimation(.easeInOut(duration: 1.2)) { northAvatar = WorldLayout.northUpStand }
         }
     }
 
@@ -1099,6 +1111,11 @@ struct MainMapView: View {
             currentIsland = to
             awaitingLanding = needsLanding
             if to == .home { avatarPosition = WorldLayout.homeDock }
+            if to == .north && !needsLanding {
+                // Already landed here: step ashore and walk up the island
+                northAvatar = WorldLayout.northDockStand
+                walkUpNorthIsland(after: 0.3)
+            }
             LocalStorageService.shared.setCurrentIsland(to.rawValue, for: hotaruUserId)
             isSailing = false
 
@@ -1205,9 +1222,7 @@ struct MainMapView: View {
             if currentIsland == .north && !isSailing {
                 if !awaitingLanding {
                     AvatarView(avatarName: selectedAvatar)
-                            // Standing on the dock, at the land end of the pier
-                        .position(x: WorldLayout.northDockStand.x * size.width,
-                                  y: WorldLayout.northDockStand.y * size.height)
+                        .position(x: northAvatar.x * size.width, y: northAvatar.y * size.height)
                         .transition(.opacity)
                 }
 
