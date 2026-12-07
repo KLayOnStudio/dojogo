@@ -49,7 +49,8 @@ struct MainMapView: View {
     @State private var northAt: String? = "101"
     /// The path north through the forest: cleared once enough logs have been cut there.
     @State private var pathCleared = false
-    @State private var pathAppear: CGFloat = 1
+    /// Trees cut to stumps on the forest's left: one per 3 logs cut, up to 3.
+    @State private var forestStumps = 0
     @State private var showPathNote = false
     @State private var shimenawaHeld = 0
     /// North island stages: candles lit and hotaru formed per stage id, and the stage entered (close up).
@@ -861,8 +862,9 @@ struct MainMapView: View {
         awaitingLanding = currentIsland == .north && !landedIslands.contains(Island.north.rawValue)
         portLight = landedIslands.contains(Island.north.rawValue) ? 1 : 0
         pathCleared = store.getLogsCut(for: hotaruUserId) >= WorldLayout.northPathCost
+        forestStumps = Self.stumps(forLogsCut: store.getLogsCut(for: hotaruUserId))
         #if DEBUG
-        if ProcessInfo.processInfo.arguments.contains("-clearPath") { pathCleared = true }   // see the cleared path
+        if ProcessInfo.processInfo.arguments.contains("-clearPath") { pathCleared = true; forestStumps = 3 }   // see the cleared way
         #endif
         camera = .at(currentIsland)
         updateNorthReveals(animated: false)
@@ -1174,15 +1176,21 @@ struct MainMapView: View {
         northAt = key
     }
 
-    /// After a forest session: once enough logs are cut, the trees part and the path appears.
+    /// One tree on the forest's left falls for every 3 logs cut, up to 3 (the left side
+    /// is clear by the time the way north opens at northPathCost).
+    static func stumps(forLogsCut cut: Int) -> Int { min(3, cut / 3) }
+
+    /// After a forest session: trees fall to stumps as logs are cut; at northPathCost the
+    /// way north is open.
     private func updateNorthPath() {
-        let cleared = LocalStorageService.shared.getLogsCut(for: hotaruUserId) >= WorldLayout.northPathCost
-        guard cleared, !pathCleared else { return }
-        pathAppear = 0
-        pathCleared = true
+        let cut = LocalStorageService.shared.getLogsCut(for: hotaruUserId)
+        let stumps = Self.stumps(forLogsCut: cut)
+        let cleared = cut >= WorldLayout.northPathCost
+        guard stumps != forestStumps || cleared != pathCleared else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
-            UINotificationFeedbackGenerator().notificationOccurred(.success)
-            withAnimation(.easeOut(duration: 1.6)) { pathAppear = 1 }
+            UINotificationFeedbackGenerator().notificationOccurred(cleared && !pathCleared ? .success : .warning)
+            withAnimation(.easeInOut(duration: 1.2)) { forestStumps = stumps }
+            pathCleared = cleared
         }
     }
 
@@ -1383,13 +1391,6 @@ struct MainMapView: View {
             }
 
             // The forest on the south-west: the log stage's place (placeholder until it's built)
-            // The path cleared through the forest (after enough logs), under everything else
-            if pathCleared {
-                ForestPathView(points: WorldLayout.northPath.map { CGPoint(x: $0.x * size.width, y: $0.y * size.height) })
-                    .frame(width: size.width, height: size.height)
-                    .opacity(Double(pathAppear) * Double(portLight))
-            }
-
             // Rocks east of SHORE close the south shore (placeholder art)
             if landed {
                 RockPilePlaceholderView(px: 4)
@@ -1406,7 +1407,7 @@ struct MainMapView: View {
             .opacity(northVisibility("105"))
             .allowsHitTesting(northVisibility("105") > 0)
 
-            ForestPlaceholderView(cleared: pathCleared, onTap: { tapNorth("forest") })
+            ForestPlaceholderView(stumps: forestStumps, onTap: { tapNorth("forest") })
             .position(x: WorldLayout.northForest.x * size.width, y: WorldLayout.northForest.y * size.height)
             .opacity(northVisibility("forest"))
             .allowsHitTesting(northVisibility("forest") > 0)
@@ -1424,7 +1425,7 @@ struct MainMapView: View {
                             .font(.pixelify(size: 14, weight: .bold))
                             .foregroundColor(Color(red: 0.86, green: 0.66, blue: 0.42))
                     }
-                    Text("Cut logs in the forest to clear a path")
+                    Text("Cut logs in the forest to clear the way")
                         .font(.pixelify(size: 10))
                         .foregroundColor(.white.opacity(0.7))
                 }

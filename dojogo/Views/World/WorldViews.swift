@@ -526,14 +526,16 @@ struct MistBarrierView: View {
 /// The forest on the north island: the log stage (Stage.forest). Pixel pines drawn in
 /// code until real art exists. Tap once to walk there, again to open its intro.
 struct ForestPlaceholderView: View {
-    /// Once enough logs are cut, the middle trees are gone: a path runs through.
-    var cleared = false
+    /// Trees on the left cut down to stumps (one per 3 logs cut, up to 3): the way north opens.
+    var stumps = 0
     let onTap: () -> Void
 
     var body: some View {
         Button(action: onTap) {
             VStack(spacing: 2) {
-                ForestPinesView(px: 4, cleared: cleared)
+                ForestPinesView(px: 4, stumps: stumps)
+                    .id(stumps)
+                    .transition(.opacity)
                 Text("FOREST")
                     .font(.pixelify(size: 10, weight: .bold))
                     .foregroundColor(.white.opacity(0.85))
@@ -625,42 +627,11 @@ struct RockPilePlaceholderView: View {
     }
 }
 
-/// The path cleared through the forest: a dirt track along points (in this view's
-/// points), laid in pixel squares.
-struct ForestPathView: View {
-    let points: [CGPoint]
-    var px: CGFloat = 4
-
-    private static let dirt = Color(red: 0.72, green: 0.58, blue: 0.40)
-    private static let dirt2 = Color(red: 0.64, green: 0.50, blue: 0.34)
-
-    var body: some View {
-        Canvas { ctx, _ in
-            guard points.count > 1 else { return }
-            var i = 0
-            for (a, b) in zip(points, points.dropFirst()) {
-                let len = hypot(b.x - a.x, b.y - a.y)
-                let steps = max(1, Int(len / px))
-                for k in 0...steps {
-                    let t = CGFloat(k) / CGFloat(steps)
-                    let x = ((a.x + (b.x - a.x) * t) / px).rounded() * px
-                    let y = ((a.y + (b.y - a.y) * t) / px).rounded() * px
-                    for (dx, dy) in [(-1, 0), (0, 0), (1, 0), (0, -1)] {
-                        ctx.fill(Path(CGRect(x: x + CGFloat(dx) * px, y: y + CGFloat(dy) * px, width: px, height: px)),
-                                 with: .color((i + dx + dy) % 3 == 0 ? Self.dirt2 : Self.dirt))
-                    }
-                    i += 1
-                }
-            }
-        }
-        .allowsHitTesting(false)
-    }
-}
-
 /// A cluster of pixel pines on a 23×23 pixel grid, `px` points per pixel.
 struct ForestPinesView: View {
     let px: CGFloat
-    var cleared = false
+    /// How many trees, leftmost first, are cut down to stumps.
+    var stumps = 0
 
     private static let dark = Color(red: 0.12, green: 0.33, blue: 0.22)
     private static let mid = Color(red: 0.18, green: 0.45, blue: 0.28)
@@ -671,9 +642,15 @@ struct ForestPinesView: View {
     var body: some View {
         Canvas { ctx, _ in
             let p = px
-            // Cleared: the two middle trees are cut, leaving a gap for the path
-            let trees = cleared ? Self.trees.filter { $0.0 != 11 && $0.0 != 8 } : Self.trees
-            for (x, base, h) in trees.sorted(by: { $0.1 < $1.1 }) {
+            // The leftmost `stumps` trees are cut: just a stump with a pale cut top
+            let cut = Set(Self.trees.sorted { $0.0 < $1.0 }.prefix(stumps).map(\.0))
+            for (x, base, _) in Self.trees where cut.contains(x) {
+                ctx.fill(Path(CGRect(x: CGFloat(x - 1) * p, y: CGFloat(base - 2) * p, width: 3 * p, height: 2 * p)),
+                         with: .color(Self.trunk))
+                ctx.fill(Path(CGRect(x: CGFloat(x - 1) * p, y: CGFloat(base - 2) * p, width: 3 * p, height: p)),
+                         with: .color(Color(red: 0.78, green: 0.62, blue: 0.42)))
+            }
+            for (x, base, h) in Self.trees.sorted(by: { $0.1 < $1.1 }) where !cut.contains(x) {
                 ctx.fill(Path(CGRect(x: CGFloat(x) * p, y: CGFloat(base - 2) * p, width: p, height: 2 * p)),
                          with: .color(Self.trunk))
                 for row in 0..<(h - 2) {

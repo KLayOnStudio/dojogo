@@ -53,10 +53,6 @@ enum WorldLayout {
     static let northRockPile = northPixel(47, 60)           // east of SHORE: closes the south shore
     /// Logs cut in the forest (in total, not spent) that clear the path north.
     static let northPathCost = 10
-    /// The cleared path, as art pixels: SHORE → through the forest → north-west gate →
-    /// past the volcano → the east gate.
-    static let northPath: [CGPoint] = [(23, 58), (22, 51), (21, 44), (22, 38), (27, 33),
-                                       (35, 33), (43, 34), (48, 39), (48, 46)].map { northPixel($0.0, $0.1) }
 
     /// Where the avatar stands at each north island place (tap once to walk there,
     /// again to enter). Keys: stage ids as strings, and "forest".
