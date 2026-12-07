@@ -523,11 +523,13 @@ struct MistBarrierView: View {
 
 // MARK: - Forest (placeholder)
 
-/// The south-west forest on the north island, where the log stage will be: a
-/// cluster of code-drawn pixel pines until real art exists. Tapping shows a note.
+/// The forest on the north island: the log stage (Stage.forest). A cluster of
+/// code-drawn pixel pines until real art exists. Tapping opens a small card with
+/// what the stage is and HAJIME.
 struct ForestPlaceholderView: View {
     let showNote: Bool
     let onTap: () -> Void
+    var onHajime: () -> Void = {}
 
     private static let px: CGFloat = 4            // points per pixel (sharp on 3× screens)
     private static let dark = Color(red: 0.12, green: 0.33, blue: 0.22)
@@ -554,12 +556,43 @@ struct ForestPlaceholderView: View {
                 }
                 .frame(width: 23 * Self.px, height: 23 * Self.px)
 
-                Text(showNote ? "FOREST · coming soon" : "FOREST")
+                Text("FOREST")
                     .font(.pixelify(size: 10, weight: .bold))
                     .foregroundColor(.white.opacity(0.85))
                     .shadow(color: .black, radius: 2)
             }
         }
         .buttonStyle(.plain)
+        .overlay(alignment: .top) {
+            if showNote {
+                VStack(spacing: 8) {
+                    HStack(spacing: 6) {
+                        Image("logSprite").interpolation(.none).resizable().frame(width: 24, height: 24)
+                        Text("Cut straight down")
+                            .font(.pixelify(size: 12, weight: .bold))
+                            .foregroundColor(.white)
+                    }
+                    Text("A clean cut splits the log. Keep the wood.")
+                        .font(.pixelify(size: 10))
+                        .foregroundColor(.white.opacity(0.75))
+                        .multilineTextAlignment(.center)
+                    Button(action: onHajime) {
+                        Text("HAJIME")
+                            .font(.pixelify(size: 14, weight: .bold))
+                            .foregroundColor(.black)
+                            .frame(width: 110, height: 34)
+                            .background(Color.yellow)
+                            .overlay(Rectangle().stroke(Color.white, lineWidth: 2))
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(12)
+                .frame(width: 190)
+                .background(Color.black.opacity(0.85))
+                .overlay(Rectangle().stroke(Color.white.opacity(0.4), lineWidth: 1))
+                .offset(y: -128)
+                .transition(.opacity)
+            }
+        }
     }
 }

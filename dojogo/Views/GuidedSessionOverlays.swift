@@ -119,8 +119,17 @@ struct GuidedSessionOverlays: View {
 
     var body: some View {
         ZStack {
+            if cueManager.logMode {
+                // Forest: the log is the background and the cue; straight cuts split it
+                LogCutView(lightTrigger: cueManager.warmLightTrigger,
+                           cutTrigger: cueManager.logCutTrigger,
+                           missTrigger: cueManager.logMissTrigger,
+                           logs: cueManager.logsEarned,
+                           fadeSec: cueManager.config.warmLightFadeSec)
+            }
             RedAlertOverlay(phase: cueManager.phase)
             GreenFlashOverlay(visible: cueManager.showGreenFlash)
+            if !cueManager.logMode {
             CueLightEmberView(
                 lightTrigger: cueManager.warmLightTrigger,
                 scatterTrigger: cueManager.properSwingTrigger,
@@ -131,6 +140,7 @@ struct GuidedSessionOverlays: View {
                 isCollecting: isCollecting,
                 onAllCollected: onAllCollected
             )
+            }
             PhaseTextOverlay(phase: cueManager.phase)
         }
     }

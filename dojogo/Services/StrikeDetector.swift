@@ -12,6 +12,15 @@
 //
 // Bounce is measured after the strike for logging only; the strike fires at
 // the stop so the visual lands on the cut, not after it.
+//
+// Straightness (forest log stage): while a swing is in progress, the gyro is
+// turned into the world frame with the sample's attitude (z = up) and added to a
+// 3×3 sum of ω·ωᵀ. At the strike its main axis gives
+//   tilt  — the axis's angle from horizontal (a diagonal cut), and
+//   twist — the share of rotation not about that axis (blade twist / wobble).
+// A straight men swing turns about one horizontal axis. Tested on phone-only
+// swings (tools/sensor_analysis/straightness.py): straight ≤2°/≤3%, diagonal
+// 11–15°, twisted 11–33% twist.
 
 import Foundation
 import simd
@@ -33,6 +42,39 @@ final class StrikeDetector {
         let peakOmega: Float
         let stopMs: Double         // peak → stop
         let peakAccel: Float       // m/s², max user acceleration during the swing
+        var tiltDeg: Float = 0     // swing axis vs horizontal
+        var twistPct: Float = 0    // rotation off the main axis
+
+        /// Lenient thresholds for a casual game (straight swings tested at ≤2° / ≤3%).
+        static let maxStraightTilt: Float = 7
+        static let maxStraightTwist: Float = 8
+        var isStraight: Bool { tiltDeg < Self.maxStraightTilt && twistPct < Self.maxStraightTwist }
+    }
+
+    /// Running ω·ωᵀ (world frame) over the current swing, for straightness.
+    private var axisSum = simd_float3x3()
+
+    private func addToAxisSum(_ s: IMUSample, gyro: SIMD3<Float>) {
+        let q = simd_quatf(ix: s.qx, iy: s.qy, iz: s.qz, r: s.qw)
+        let w = simd_length(q.vector) > 0.5 ? q.act(gyro) : gyro
+        axisSum += simd_float3x3(columns: (w * w.x, w * w.y, w * w.z))
+    }
+
+    /// Tilt (°) and twist (%) of the swing so far: the main axis of axisSum by power iteration.
+    private func straightness() -> (tilt: Float, twist: Float) {
+        let m = axisSum
+        let trace = m[0][0] + m[1][1] + m[2][2]
+        guard trace > 0 else { return (0, 0) }
+        var v = simd_normalize(SIMD3<Float>(1, 0.5, 0.25))
+        for _ in 0..<30 {
+            let n = m * v
+            let len = simd_length(n)
+            guard len > 0 else { break }
+            v = n / len
+        }
+        let lambda = simd_dot(v, m * v)
+        let tilt = asin(min(1, abs(v.z))) * 180 / .pi
+        return (tilt, 100 * max(0, 1 - lambda / trace))
     }
 
     private enum State {
@@ -64,12 +106,15 @@ final class StrikeDetector {
         switch state {
         case .idle:
             if omega > config.startOmega {
+                axisSum = simd_float3x3()
+                addToAxisSum(s, gyro: gyro)
                 state = .swinging(start: t, peak: omega, peakAt: t,
                                   axis: simd_normalize(gyro), peakAccel: accel)
             }
 
         case .swinging(let start, var peak, var peakAt, var axis, var peakAccel):
             peakAccel = max(peakAccel, accel)
+            addToAxisSum(s, gyro: gyro)
             if omega > peak {
                 peak = omega
                 peakAt = t
@@ -79,9 +124,12 @@ final class StrikeDetector {
             let sincePeak = t - peakAt
             if omega <= config.stopRatio * peak {
                 if peak >= config.minPeakOmega && sincePeak <= config.maxStopSec {
-                    let strike = Strike(peakOmega: peak, stopMs: sincePeak * 1000, peakAccel: peakAccel)
-                    print(String(format: "🥢 STRIKE  peak %.1f rad/s  stop %.0f ms  accel %.1f m/s²",
-                                 strike.peakOmega, strike.stopMs, strike.peakAccel))
+                    let st = straightness()
+                    let strike = Strike(peakOmega: peak, stopMs: sincePeak * 1000, peakAccel: peakAccel,
+                                        tiltDeg: st.tilt, twistPct: st.twist)
+                    print(String(format: "🥢 STRIKE  peak %.1f rad/s  stop %.0f ms  accel %.1f m/s²  tilt %.1f°  twist %.1f%% %@",
+                                 strike.peakOmega, strike.stopMs, strike.peakAccel, strike.tiltDeg, strike.twistPct,
+                                 strike.isStraight ? "STRAIGHT" : ""))
                     state = .cooldown(until: t + config.cooldownSec, axis: axis, strikeAt: t, bounce: 0)
                     onStrike?(strike)
                 } else {

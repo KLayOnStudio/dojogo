@@ -4,6 +4,7 @@ import Charts
 struct ReportView: View {
     let session: Session
     var hotaru: HotaruResult? = nil   // set when hotaru were formed this session
+    var logs: HotaruResult? = nil     // forest: logs cut this session (+ running total)
 
     struct HotaruResult {
         let caught: Int
@@ -105,6 +106,29 @@ struct ReportView: View {
                                     .font(.pixelify(size: 20, weight: .bold))
                                     .foregroundColor(Self.hotaruLime)
                                 Text("(\(hotaru.total) TOTAL)")
+                                    .font(.pixelify(size: 14, weight: .regular))
+                                    .foregroundColor(.white.opacity(0.6))
+                            }
+
+                            Divider()
+                                .background(Color.white.opacity(0.3))
+                        }
+
+                        // Logs cut this session (forest)
+                        if let logs {
+                            HStack {
+                                Image("logSprite")
+                                    .interpolation(.none)
+                                    .resizable()
+                                    .frame(width: 24, height: 24)
+                                Text("LOGS:")
+                                    .font(.pixelifyBodyBold)
+                                    .foregroundColor(.white)
+                                Spacer()
+                                Text("+\(logs.caught)")
+                                    .font(.pixelify(size: 20, weight: .bold))
+                                    .foregroundColor(Color(red: 0.86, green: 0.66, blue: 0.42))
+                                Text("(\(logs.total) TOTAL)")
                                     .font(.pixelify(size: 14, weight: .regular))
                                     .foregroundColor(.white.opacity(0.6))
                             }

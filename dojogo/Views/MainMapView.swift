@@ -80,6 +80,7 @@ struct MainMapView: View {
     #if DEBUG
     @State private var showDebugAvatarBuilder = false
     @State private var showHotaruPreview = false
+    @State private var showLogPreview = false
     #endif
     @State private var boatBob: CGFloat = 0
     @State private var boatSway: CGFloat = 0
@@ -701,6 +702,9 @@ struct MainMapView: View {
         .fullScreenCover(isPresented: $showDebugAvatarBuilder) {
             AvatarBuilderView(initial: CustomAvatar(code: selectedAvatar) ?? .default) { selectedAvatar = $0 }
         }
+        .fullScreenCover(isPresented: $showLogPreview) {
+            LogCutPreviewView()
+        }
         .fullScreenCover(isPresented: $showHotaruPreview) {
             HotaruPreviewView()
         }
@@ -709,6 +713,7 @@ struct MainMapView: View {
             ItemBagView(
                 hotaruHeld: hotaruHeld,
                 shimenawaHeld: shimenawaHeld,
+                logsHeld: LocalStorageService.shared.getLogCount(for: hotaruUserId),
                 onUseShimenawa: landingPromptActive ? {
                     showItemBag = false
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { useShimenawa() }
@@ -950,6 +955,9 @@ struct MainMapView: View {
         // -customAvatar: wear a sample custom avatar; -avatarBuilder: open the builder
         if args.contains("-customAvatar") {
             selectedAvatar = "c1:020102010202040103"
+        }
+        if args.contains("-logPreview") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { showLogPreview = true }
         }
         if args.contains("-hotaruPreview") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) { showHotaruPreview = true }
@@ -1299,9 +1307,12 @@ struct MainMapView: View {
             }
 
             // The forest on the south-west: the log stage's place (placeholder until it's built)
-            ForestPlaceholderView(showNote: showForestNote) {
+            ForestPlaceholderView(showNote: showForestNote, onTap: {
                 withAnimation(.easeInOut(duration: 0.2)) { showForestNote.toggle() }
-            }
+            }, onHajime: {
+                withAnimation(.easeInOut(duration: 0.15)) { showForestNote = false }
+                startStageSession(Stage.forest)
+            })
             .position(x: WorldLayout.northForest.x * size.width, y: WorldLayout.northForest.y * size.height)
             .opacity(northVisibility("forest"))
             .allowsHitTesting(northVisibility("forest") > 0)

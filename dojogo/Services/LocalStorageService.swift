@@ -11,6 +11,7 @@ class LocalStorageService: ObservableObject {
     private let dojoNamesCacheTimeKey = "dojo_names_cache_time"
     private let stageSwingsKeyPrefix = "stage_swings_"
     private let hotaruCountKeyPrefix = "hotaru_count_"
+    private let logCountKeyPrefix = "log_count_"
     private let landedIslandsKeyPrefix = "landed_islands_v2_"   // v2: landing now needs a shimenawa
     private let shimenawaHeldKeyPrefix = "shimenawa_held_"
     private let boatShimenawaTakenKeyPrefix = "boat_shimenawa_taken_"
@@ -213,6 +214,20 @@ class LocalStorageService: ObservableObject {
     func addHotaru(_ count: Int, for userId: String) -> Int {
         let total = getHotaruCount(for: userId) + count
         userDefaults.set(total, forKey: hotaruCountKeyPrefix + userId)
+        return total
+    }
+
+    // MARK: - Logs (wood from straight cuts in the forest, local only for now)
+
+    func getLogCount(for userId: String) -> Int {
+        userDefaults.integer(forKey: logCountKeyPrefix + userId)
+    }
+
+    /// Adds to the user's log total and returns the new total.
+    @discardableResult
+    func addLogs(_ count: Int, for userId: String) -> Int {
+        let total = getLogCount(for: userId) + count
+        userDefaults.set(total, forKey: logCountKeyPrefix + userId)
         return total
     }
 

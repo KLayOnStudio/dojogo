@@ -132,6 +132,19 @@ extension Stage {
 
     /// Stages on the north island. They open by lighting candles (1 candle = 1 bottle)
     /// and clear by goals, mostly hotaru (consistent swings) rather than raw swing counts.
+    /// The forest on the north island's south-west: the log stage. No candles and no
+    /// clear goal for now: straight cuts on cue earn logs (later: wood for a bigger ship).
+    /// Not a torii gate, so it isn't in northIslandStages.
+    static let forest = Stage(
+        id: 104,
+        name: "FOREST",
+        subtitle: "Straight cuts",
+        description: "Cut straight down. A clean cut splits the log, and you keep the wood.",
+        swingsRequired: 0,
+        cueConfig: CueConfigValues(interSwingSec: 2.0, useRandomInterval: false, randomRangeMin: 2.0, randomRangeMax: 4.0),
+        mapPosition: WorldLayout.northForest
+    )
+
     static let northIslandStages: [Stage] = [
         Stage(
             id: 101,

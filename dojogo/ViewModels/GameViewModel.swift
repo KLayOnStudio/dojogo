@@ -62,8 +62,12 @@ class GameViewModel: ObservableObject {
         return cueLogger?.events ?? []
     }
 
+    /// The forest log stage: straight cuts earn logs (CueManager.logMode).
+    private(set) var isLogStage = false
+
     func configureForStage(_ stage: Stage) {
         currentStageId = stage.id
+        isLogStage = stage.id == Stage.forest.id
         isGuidedMode = true
         interSwingSec = stage.cueConfig.interSwingSec
         useRandomInterval = stage.cueConfig.useRandomInterval
@@ -72,6 +76,7 @@ class GameViewModel: ObservableObject {
 
     func configureForFreePractice() {
         currentStageId = nil
+        isLogStage = false
         stageCueConfig = nil
     }
 
@@ -101,6 +106,7 @@ class GameViewModel: ObservableObject {
                 cueConfig = cfg
             }
             let cm = CueManager(clock: clock, logger: logger, config: cueConfig)
+            cm.logMode = isLogStage
             cm.motionEnergyProvider = { [weak self] in
                 guard let self, let last = self.imuManager.samples.last else { return 0 }
                 return self.swingDetector.motionEnergy(for: last)
@@ -109,7 +115,9 @@ class GameViewModel: ObservableObject {
 
             // Live strike (tenouchi) detection — reacts within one sample of the stop
             strikeDetector.reset()
-            strikeDetector.onStrike = { [weak cm] strike in cm?.onStrike(accel: Double(strike.peakAccel)) }
+            strikeDetector.onStrike = { [weak cm] strike in
+                cm?.onStrike(accel: Double(strike.peakAccel), straight: strike.isStraight)
+            }
             imuManager.onSample = { [weak self] sample in self?.strikeDetector.process(sample) }
         } else {
             imuManager.onSample = nil

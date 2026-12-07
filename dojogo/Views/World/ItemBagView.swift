@@ -15,6 +15,8 @@ import SwiftUI
 struct ItemBagView: View {
     let hotaruHeld: Int
     let shimenawaHeld: Int
+    /// Logs cut in the forest (wood for a bigger ship, later).
+    var logsHeld = 0
     /// Non-nil while offshore at an island: tapping the shimenawa uses it to land.
     var onUseShimenawa: (() -> Void)? = nil
     /// Non-nil in a dark stage that can be lit: a full bottle lights its candle.
@@ -73,6 +75,16 @@ struct ItemBagView: View {
                     Text("× \(hotaruHeld)")
                         .font(.pixelify(size: 20, weight: .bold))
                         .foregroundColor(Self.lime)
+                    if logsHeld > 0 {
+                        Image("logSprite")
+                            .interpolation(.none)
+                            .resizable()
+                            .frame(width: 64.0 / 3, height: 64.0 / 3)
+                            .padding(.leading, 16)
+                        Text("× \(logsHeld)")
+                            .font(.pixelify(size: 20, weight: .bold))
+                            .foregroundColor(Color(red: 0.86, green: 0.66, blue: 0.42))
+                    }
                     Spacer()
                 }
 

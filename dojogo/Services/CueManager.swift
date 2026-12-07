@@ -51,6 +51,15 @@ final class CueManager: ObservableObject {
     private(set) var strikeIntensity: Double = 0.5
     /// Increments each time the proper-swing streak reaches `hotaruStreak`; embers gather into a hotaru.
     @Published private(set) var hotaruTrigger: Int = 0
+    /// Forest log stage: swings cut a log instead of making embers and hotaru.
+    var logMode = false
+    /// Log mode: increments on a straight cut inside the cue window (the log splits, +1 log).
+    @Published private(set) var logCutTrigger: Int = 0
+    /// Log mode: increments on any other swing in the window (not straight, or no tenouchi stop).
+    @Published private(set) var logMissTrigger: Int = 0
+    /// Log mode: logs earned this session.
+    @Published private(set) var logsEarned: Int = 0
+    private var lastStrikeStraight = false
     @Published private(set) var curtainProgress: CGFloat = 0
     @Published private(set) var curtainDirection: CurtainDirection = .bottomToTop
 
@@ -147,8 +156,9 @@ final class CueManager: ObservableObject {
 
     /// Call when StrikeDetector sees a tenouchi stop. Ends the swing immediately,
     /// so zanshin starts on the cut rather than at the next 1 Hz swing check.
-    func onStrike(accel: Double) {
+    func onStrike(accel: Double, straight: Bool = false) {
         guard !stopped, phase == .active || phase == .men else { return }
+        lastStrikeStraight = straight
         let r = config.strikeAccelRange
         strikeIntensity = min(1, max(0, (accel - r.lowerBound) / (r.upperBound - r.lowerBound)))
         print(String(format: "🥢   intensity %.2f", strikeIntensity))
@@ -184,6 +194,22 @@ final class CueManager: ObservableObject {
 
     private func completeSwing(viaStrike: Bool) {
         consecutiveFalseStarts = 0
+        if logMode {
+            // Forest: a straight cut on cue splits the log; no embers or hotaru here
+            if let cueAt = lastMenCueUptime,
+               ProcessInfo.processInfo.systemUptime - cueAt <= config.swingWindowSec {
+                if viaStrike && lastStrikeStraight {
+                    logsEarned += 1
+                    logCutTrigger += 1
+                } else {
+                    logMissTrigger += 1
+                }
+            }
+            lastStrikeStraight = false
+            lastMenCueUptime = nil
+            startPostSwingSequence()
+            return
+        }
         if let cueAt = lastMenCueUptime,
            ProcessInfo.processInfo.systemUptime - cueAt <= config.swingWindowSec {
             if viaStrike { strikeTrigger += 1 } else { properSwingTrigger += 1 }
