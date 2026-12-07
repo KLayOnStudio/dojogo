@@ -127,7 +127,8 @@ struct MainMapView: View {
                     .frame(width: geometry.size.width, height: geometry.size.height)
                     .scaleEffect(WorldLayout.northArtScale,
                                  anchor: UnitPoint(x: WorldLayout.northArtAnchor.x, y: WorldLayout.northArtAnchor.y))
-                    .ignoresSafeArea()
+                    // No ignoresSafeArea: the art shares the map's frame with everything
+                    // placed on it (WorldLayout.northPixel), so gates and the dock line up.
                     .offset(y: WorldLayout.northIslandOffsetY * geometry.size.height)
                     .onTapGesture {
                         withAnimation(.easeInOut(duration: 0.15)) { showBoatBubble = false }
@@ -832,6 +833,10 @@ struct MainMapView: View {
             return stage.goalsMet(swings: stageSwings[id] ?? 0, hotaru: stageHotaru[id] ?? 0)
         }
         guard landedIslands.contains(Island.north.rawValue) else { return [] }
+        #if DEBUG
+        // -revealNorth: show every gate and the forest (for checking the layout)
+        if ProcessInfo.processInfo.arguments.contains("-revealNorth") { return ["102", "forest", "103"] }
+        #endif
         var keys: [String] = []
         if cleared(101) { keys += ["102", "forest"] }
         if cleared(102) { keys += ["103"] }
@@ -893,6 +898,7 @@ struct MainMapView: View {
     ///   -autoLand    tie the shimenawa as soon as the boat stops at the mist
     ///   -autoReturn  (with -autoLand) sail home again 4 s after landing
     ///   -autoShrine  (with -autoLand) enter SHORE 4 s after landing
+    ///   -revealNorth show every north gate and the forest, as if cleared
     ///   -autoBag     (with -autoShrine) then open NIMOTSU (add -autoAskBottle for the bottle question)
     private func runWorldDebugLaunchOptions() {
         let args = ProcessInfo.processInfo.arguments
@@ -1029,6 +1035,7 @@ struct MainMapView: View {
             withAnimation(.spring(response: 0.6, dampingFraction: 0.6)) {
                 landedIslands = LocalStorageService.shared.getLandedIslands(for: hotaruUserId)
             }
+            updateNorthReveals(animated: true)
             withAnimation(.easeOut(duration: 1.2)) { portLight = 1 }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) {
                 // Step ashore, then walk up the island

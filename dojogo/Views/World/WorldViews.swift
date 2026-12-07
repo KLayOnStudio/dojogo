@@ -93,6 +93,27 @@ struct WorldFogView: View, Animatable {
         set { portLight = newValue.first; newAreaAmount = newValue.second }
     }
 
+    /// How much of the darkness lifts over the whole north island once landed
+    /// (0 = none, 1 = fully lit). 0.5 leaves it half-dark: a silhouette.
+    static let islandReveal: CGFloat = 0.5
+
+    /// The whole north island, half-lit: a soft ellipse over the art's island (columns ~3–62, rows ~24–84).
+    private func islandSilhouette(_ ctx: GraphicsContext, amount: CGFloat) {
+        var ctx = ctx
+        let center = WorldLayout.world(WorldLayout.northPixel(32.5, 54), on: .north)
+        let c = CGPoint(x: (center.x - origin.x) * screen.width, y: (center.y - origin.y) * screen.height)
+        let rx = (WorldLayout.northPixel(64, 0).x - WorldLayout.northPixel(1, 0).x) / 2 * screen.width
+        let ry = (WorldLayout.northPixel(0, 88).y - WorldLayout.northPixel(0, 20).y) / 2 * screen.height
+        let a = Self.islandReveal * amount
+        ctx.translateBy(x: c.x, y: c.y)
+        ctx.scaleBy(x: 1, y: ry / rx)
+        ctx.fill(Path(ellipseIn: CGRect(x: -rx, y: -rx, width: 2 * rx, height: 2 * rx)),
+                 with: .radialGradient(Gradient(stops: [.init(color: .black.opacity(a), location: 0),
+                                                        .init(color: .black.opacity(a), location: 0.75),
+                                                        .init(color: .black.opacity(0), location: 1)]),
+                                       center: .zero, startRadius: 0, endRadius: rx))
+    }
+
     /// A soft ellipse of light around a world point, sized to the island art.
     private func pool(_ ctx: GraphicsContext, at p: CGPoint, rx rxFrac: CGFloat, ry ryFrac: CGFloat, amount: CGFloat) {
         guard amount > 0 else { return }
@@ -134,12 +155,17 @@ struct WorldFogView: View, Animatable {
                                                center: c, startRadius: 0, endRadius: r))
             }
 
+            // Two levels of dark on the north island: once the shimenawa is hung (portLight),
+            // the whole island lifts to half-dark so its silhouette shows; open areas below
+            // are fully lit.
+            if portLight > 0 { islandSilhouette(ctx, amount: portLight) }
+
             // Areas opened by clearing stages
-            for p in areaLights { pool(ctx, at: p, rx: 0.24, ry: 0.13, amount: 1) }
-            for p in newAreaLights { pool(ctx, at: p, rx: 0.24, ry: 0.13, amount: newAreaAmount) }
+            for p in areaLights { pool(ctx, at: p, rx: 0.214, ry: 0.116, amount: 1) }
+            for p in newAreaLights { pool(ctx, at: p, rx: 0.214, ry: 0.116, amount: newAreaAmount) }
 
             // The port: an ellipse of light, solid in the middle, soft at the rim
-            pool(ctx, at: WorldLayout.world(WorldLayout.northPortLight, on: .north), rx: 0.30, ry: 0.16, amount: portLight)
+            pool(ctx, at: WorldLayout.world(WorldLayout.northPortLight, on: .north), rx: 0.268, ry: 0.143, amount: portLight)
         }
         .allowsHitTesting(false)
     }

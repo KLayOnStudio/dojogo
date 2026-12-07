@@ -41,7 +41,7 @@ enum WorldLayout {
     /// Where the avatar walks to after stepping ashore: up on the island, beside the SHORE gate.
     static let northUpStand = northPixel(46, 56)
     /// The forest on the south-west: the log stage's place (placeholder for now).
-    static let northForest = northPixel(15, 53)
+    static let northForest = northPixel(14, 49)             // on the green west side (trees stand below center)
     /// The dock's stage: the island's first, lit together with the port.
     static let northDockStageId = 101
     /// Center of the pool of light the shimenawa opens around the port (north island coordinates).
@@ -55,17 +55,18 @@ enum WorldLayout {
     /// Straight below the north island's pier, where a voyage home starts out.
     static let northSailBottom = CGPoint(x: 0.5, y: northPixel(32, 90).y + northIslandOffsetY)
 
-    /// The north island art is drawn at this fraction of full-screen height, around
+    /// The north island art is drawn at this fraction of the map's height, around
     /// `northArtAnchor`, so the whole island shows with ocean on both sides.
-    /// 0.66 ≈ 6 pt per art pixel on a 402×874 pt iPhone.
-    static let northArtScale: CGFloat = 0.66
+    /// 0.74 ≈ 6 pt per art pixel on an iPhone 17 (map area 402×778 pt inside the safe area).
+    static let northArtScale: CGFloat = 0.74
     static let northArtAnchor = CGPoint(x: 0.5, y: 0.5)
 
     /// A pixel (u, v) on the 64×96 Tsuba island art → north island coordinates (screen units).
-    /// The art is laid out like the home map (at screen height, centered; 402×874 pt
-    /// reference), then scaled by `northArtScale` around `northArtAnchor`.
+    /// The art fills the map's height inside the safe area (centered; 402×778 pt reference,
+    /// iPhone 17), then is scaled by `northArtScale` around `northArtAnchor`. The image in
+    /// MainMapView must use the same frame (no ignoresSafeArea), or everything drifts.
     static func northPixel(_ u: CGFloat, _ v: CGFloat) -> CGPoint {
-        let w: CGFloat = 402, h: CGFloat = 874
+        let w: CGFloat = 402, h: CGFloat = 778
         let fx = (u * h / 96 - (h * 64 / 96 - w) / 2) / w
         let fy = v / 96
         return CGPoint(x: northArtAnchor.x + (fx - northArtAnchor.x) * northArtScale,
@@ -150,7 +151,7 @@ extension Stage {
             description: "Shifting rhythm under the pines. Stay ready.",
             swingsRequired: 200,
             cueConfig: CueConfigValues(interSwingSec: 1.5, useRandomInterval: true, randomRangeMin: 1.2, randomRangeMax: 2.0),
-            mapPosition: WorldLayout.northPixel(17, 38),  // north-west of the island; revealed by clearing SHORE
+            mapPosition: WorldLayout.northPixel(21, 35),  // north-west of the island; revealed by clearing SHORE
             candlesRequired: 3,
             goals: [.hotaru(8), .swings(200)]           // placeholder until the gate is built
         ),
