@@ -521,41 +521,17 @@ struct MistBarrierView: View {
     }
 }
 
-// MARK: - Forest (placeholder)
+// MARK: - Forest, bridge sign, bridge (placeholders)
 
-/// The forest on the north island: the log stage (Stage.forest). A cluster of
-/// code-drawn pixel pines until real art exists. Tapping opens a small card with
-/// what the stage is and HAJIME.
+/// The forest on the north island: the log stage (Stage.forest). Pixel pines drawn in
+/// code until real art exists. Tap once to walk there, again to open its intro.
 struct ForestPlaceholderView: View {
-    let showNote: Bool
     let onTap: () -> Void
-    var onHajime: () -> Void = {}
-
-    private static let px: CGFloat = 4            // points per pixel (sharp on 3× screens)
-    private static let dark = Color(red: 0.12, green: 0.33, blue: 0.22)
-    private static let mid = Color(red: 0.18, green: 0.45, blue: 0.28)
-    private static let trunk = Color(red: 0.36, green: 0.24, blue: 0.15)
-    /// Trees: (x, y of the trunk base in pixels, height in pixels)
-    private static let trees: [(Int, Int, Int)] = [(4, 16, 11), (11, 13, 13), (18, 17, 10), (8, 21, 9), (15, 22, 9)]
 
     var body: some View {
         Button(action: onTap) {
             VStack(spacing: 2) {
-                Canvas { ctx, _ in
-                    let p = Self.px
-                    for (x, base, h) in Self.trees.sorted(by: { $0.1 < $1.1 }) {
-                        ctx.fill(Path(CGRect(x: CGFloat(x) * p, y: CGFloat(base - 2) * p, width: p, height: 2 * p)),
-                                 with: .color(Self.trunk))
-                        for row in 0..<(h - 2) {
-                            let half = (row + 2) / 3
-                            let y = CGFloat(base - h + row) * p
-                            ctx.fill(Path(CGRect(x: CGFloat(x - half) * p, y: y, width: CGFloat(2 * half + 1) * p, height: p)),
-                                     with: .color(row % 3 == 2 ? Self.dark : Self.mid))
-                        }
-                    }
-                }
-                .frame(width: 23 * Self.px, height: 23 * Self.px)
-
+                ForestPinesView(px: 4)
                 Text("FOREST")
                     .font(.pixelify(size: 10, weight: .bold))
                     .foregroundColor(.white.opacity(0.85))
@@ -563,36 +539,130 @@ struct ForestPlaceholderView: View {
             }
         }
         .buttonStyle(.plain)
-        .overlay(alignment: .top) {
-            if showNote {
+    }
+}
+
+/// A wooden sign at the water's edge: the east side needs a bridge. Tapping opens a
+/// card with the log cost and, once there are enough logs, BUILD.
+struct BridgeSignView: View {
+    let showCard: Bool
+    let logsHeld: Int
+    let cost: Int
+    let onTap: () -> Void
+    let onBuild: () -> Void
+
+    private static let wood = Color(red: 0.55, green: 0.38, blue: 0.22)
+    private static let dark = Color(red: 0.32, green: 0.21, blue: 0.12)
+
+    var body: some View {
+        Button(action: onTap) {
+            VStack(spacing: 0) {
+                ZStack {
+                    Rectangle().fill(Self.wood).frame(width: 30, height: 18)
+                    Rectangle().stroke(Self.dark, lineWidth: 2).frame(width: 30, height: 18)
+                    Image("logSprite").interpolation(.none).resizable().frame(width: 16, height: 16)
+                }
+                Rectangle().fill(Self.dark).frame(width: 4, height: 14)
+            }
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .overlay(alignment: .bottom) {
+            if showCard {
                 VStack(spacing: 8) {
-                    HStack(spacing: 6) {
-                        Image("logSprite").interpolation(.none).resizable().frame(width: 24, height: 24)
-                        Text("Cut straight down")
-                            .font(.pixelify(size: 12, weight: .bold))
-                            .foregroundColor(.white)
-                    }
-                    Text("A clean cut splits the log. Keep the wood.")
+                    Text("A BRIDGE IS NEEDED")
+                        .font(.pixelify(size: 12, weight: .bold))
+                        .foregroundColor(.white)
+                    Text("The water blocks the east side.")
                         .font(.pixelify(size: 10))
                         .foregroundColor(.white.opacity(0.75))
-                        .multilineTextAlignment(.center)
-                    Button(action: onHajime) {
-                        Text("HAJIME")
+                    HStack(spacing: 6) {
+                        Image("logSprite").interpolation(.none).resizable().frame(width: 24, height: 24)
+                        Text("\(min(logsHeld, cost)) / \(cost)")
                             .font(.pixelify(size: 14, weight: .bold))
-                            .foregroundColor(.black)
-                            .frame(width: 110, height: 34)
-                            .background(Color.yellow)
-                            .overlay(Rectangle().stroke(Color.white, lineWidth: 2))
+                            .foregroundColor(logsHeld >= cost ? Color(red: 0.86, green: 0.66, blue: 0.42) : .white.opacity(0.6))
                     }
-                    .buttonStyle(.plain)
+                    if logsHeld >= cost {
+                        Button(action: onBuild) {
+                            Text("BUILD")
+                                .font(.pixelify(size: 14, weight: .bold))
+                                .foregroundColor(.black)
+                                .frame(width: 110, height: 34)
+                                .background(Color.yellow)
+                                .overlay(Rectangle().stroke(Color.white, lineWidth: 2))
+                        }
+                        .buttonStyle(.plain)
+                    } else {
+                        Text("Cut logs in the forest")
+                            .font(.pixelify(size: 10))
+                            .foregroundColor(.white.opacity(0.6))
+                    }
                 }
                 .padding(12)
-                .frame(width: 190)
-                .background(Color.black.opacity(0.85))
+                .frame(width: 200)
+                .background(Color.black.opacity(0.88))
                 .overlay(Rectangle().stroke(Color.white.opacity(0.4), lineWidth: 1))
-                .offset(y: -128)
+                .offset(y: -56)
                 .transition(.opacity)
             }
         }
+    }
+}
+
+/// A plank bridge between two points (in this view's points), drawn in pixel steps.
+struct PlankBridgeView: View {
+    let from: CGPoint
+    let to: CGPoint
+
+    private static let plank = Color(red: 0.62, green: 0.44, blue: 0.26)
+    private static let plank2 = Color(red: 0.52, green: 0.36, blue: 0.20)
+    private static let rail = Color(red: 0.32, green: 0.21, blue: 0.12)
+
+    var body: some View {
+        Canvas { ctx, _ in
+            let p: CGFloat = 4
+            let len = to.x - from.x
+            let n = max(1, Int(len / p))
+            for i in 0..<n {
+                let x = from.x + CGFloat(i) * p
+                ctx.fill(Path(CGRect(x: x, y: from.y - 3 * p, width: p, height: 6 * p)),
+                         with: .color(i % 2 == 0 ? Self.plank : Self.plank2))
+            }
+            ctx.fill(Path(CGRect(x: from.x, y: from.y - 4 * p, width: len, height: p)), with: .color(Self.rail))
+            ctx.fill(Path(CGRect(x: from.x, y: from.y + 3 * p, width: len, height: p)), with: .color(Self.rail))
+            for x in stride(from: from.x, through: to.x, by: 4 * p) {
+                ctx.fill(Path(CGRect(x: x, y: from.y - 6 * p, width: p, height: 2 * p)), with: .color(Self.rail))
+            }
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+/// A cluster of pixel pines on a 23×23 pixel grid, `px` points per pixel.
+struct ForestPinesView: View {
+    let px: CGFloat
+
+    private static let dark = Color(red: 0.12, green: 0.33, blue: 0.22)
+    private static let mid = Color(red: 0.18, green: 0.45, blue: 0.28)
+    private static let trunk = Color(red: 0.36, green: 0.24, blue: 0.15)
+    /// Trees: (x, y of the trunk base in pixels, height in pixels)
+    private static let trees: [(Int, Int, Int)] = [(4, 16, 11), (11, 13, 13), (18, 17, 10), (8, 21, 9), (15, 22, 9)]
+
+    var body: some View {
+        Canvas { ctx, _ in
+            let p = px
+            for (x, base, h) in Self.trees.sorted(by: { $0.1 < $1.1 }) {
+                ctx.fill(Path(CGRect(x: CGFloat(x) * p, y: CGFloat(base - 2) * p, width: p, height: 2 * p)),
+                         with: .color(Self.trunk))
+                for row in 0..<(h - 2) {
+                    let half = (row + 2) / 3
+                    let y = CGFloat(base - h + row) * p
+                    ctx.fill(Path(CGRect(x: CGFloat(x - half) * p, y: y, width: CGFloat(2 * half + 1) * p, height: p)),
+                             with: .color(row % 3 == 2 ? Self.dark : Self.mid))
+                }
+            }
+        }
+        .frame(width: 23 * px, height: 23 * px)
     }
 }

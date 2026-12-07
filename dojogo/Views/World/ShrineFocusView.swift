@@ -87,15 +87,22 @@ struct ShrineFocusView: View {
                     .foregroundColor(.white.opacity(0.35 + 0.65 * gateLight))
                     .position(x: layout.gate.x, y: layout.gate.y - Self.gateSize / 2 - 30)
 
-                Image(stage.gateSprite)
-                    .interpolation(.none)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: Self.gateSize, height: Self.gateSize)
-                    .brightness(-0.55 * (1 - gateLight))
-                    .saturation(0.1 + 0.9 * gateLight)
-                    .opacity(0.5 + 0.5 * gateLight)
-                    .position(layout.gate)
+                Group {
+                    if stage.id == Stage.forest.id {
+                        // The forest stage: its pines, enlarged
+                        ForestPinesView(px: 8)
+                    } else {
+                        Image(stage.gateSprite)
+                            .interpolation(.none)
+                            .resizable()
+                            .scaledToFit()
+                    }
+                }
+                .frame(width: Self.gateSize, height: Self.gateSize)
+                .brightness(-0.55 * (1 - gateLight))
+                .saturation(0.1 + 0.9 * gateLight)
+                .opacity(0.5 + 0.5 * gateLight)
+                .position(layout.gate)
 
                 ForEach(0..<stage.candlesRequired, id: \.self) { i in
                     let isNext = i == lit && !isOpen
@@ -363,7 +370,7 @@ private struct StageScroll: View {
                 .font(.pixelify(size: 14, weight: .bold))
             VStack(spacing: 4) {
                 Text(paceLine)
-                Text("3 clean strikes in a row = 1 hotaru")
+                Text(stage.id == Stage.forest.id ? "A straight cut = 1 log" : "3 clean strikes in a row = 1 hotaru")
             }
             .font(.pixelify(size: 11, weight: .regular))
             .opacity(0.85)

@@ -44,7 +44,12 @@ struct MainMapView: View {
     @State private var northLit: [String] = []
     @State private var newNorthLit: [String] = []
     @State private var newNorthAmount: CGFloat = 1
-    @State private var showForestNote = false
+    /// Where the avatar is on the north island: a place key ("101", "forest", …), "bank"
+    /// (stopped at the water), or nil. Tapping the place it's at opens that stage.
+    @State private var northAt: String? = "101"
+    @State private var bridgeBuilt = false
+    @State private var showBridgeCard = false
+    @State private var bridgeAppear: CGFloat = 1
     @State private var shimenawaHeld = 0
     /// North island stages: candles lit and hotaru formed per stage id, and the stage entered (close up).
     @State private var litCandles: [Int: Int] = [:]
@@ -838,6 +843,7 @@ struct MainMapView: View {
         currentIsland = Island(rawValue: store.getCurrentIsland(for: hotaruUserId)) ?? .home
         awaitingLanding = currentIsland == .north && !landedIslands.contains(Island.north.rawValue)
         portLight = landedIslands.contains(Island.north.rawValue) ? 1 : 0
+        bridgeBuilt = store.isNorthBridgeBuilt(for: hotaruUserId)
         camera = .at(currentIsland)
         updateNorthReveals(animated: false)
         updateNorthLights(animated: false)
@@ -857,10 +863,10 @@ struct MainMapView: View {
         // -revealNorth: show every gate and the forest (for checking the layout)
         if ProcessInfo.processInfo.arguments.contains("-revealNorth") { return ["102", "forest", "103"] }
         #endif
-        var keys: [String] = []
-        if cleared(101) { keys += ["102", "forest"] }
-        if cleared(102) { keys += ["103"] }
-        return keys
+        // Every place on the island shows once landed (dim until open); the way to the
+        // east side is the bridge, not clearing stages
+        _ = cleared
+        return ["102", "forest", "103"]
     }
 
     /// North island coordinates of a revealed area.
@@ -903,9 +909,10 @@ struct MainMapView: View {
             return visible.filter { $0 != "forest" }
         }
         #endif
+        // The forest needs no candles: open as soon as it's visible
         return Stage.northIslandStages
             .filter { visible.contains(String($0.id)) && $0.isLit(litCandles: litCandles) }
-            .map { String($0.id) }
+            .map { String($0.id) } + (visible.contains("forest") ? ["forest"] : [])
     }
 
     /// Light up newly opened stages: the light grows in (merging with any lit area
@@ -1109,9 +1116,53 @@ struct MainMapView: View {
 
     /// The avatar walks from the dock up to the SHORE gate.
     private func walkUpNorthIsland(after delay: Double) {
+        northAt = nil
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
             withAnimation(.easeInOut(duration: 1.2)) { northAvatar = WorldLayout.northUpStand }
+            northAt = "101"
         }
+    }
+
+    /// North island places: the first tap walks the avatar there, a tap on the place it's
+    /// at opens it. The east gate is across the water: without a bridge the avatar stops
+    /// at the bank and the sign explains.
+    private func tapNorth(_ key: String) {
+        showBoatBubble = false
+        let needsBridge = key == "103" && !bridgeBuilt
+        if needsBridge {
+            walkNorth(to: WorldLayout.northBankStand, at: "bank")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) {
+                withAnimation(.easeInOut(duration: 0.2)) { showBridgeCard = true }
+            }
+            UINotificationFeedbackGenerator().notificationOccurred(.warning)
+            return
+        }
+        if northAt == key {
+            let stage = key == "forest" ? Stage.forest : Stage.northIslandStages.first { String($0.id) == key }
+            if let stage { withAnimation(.easeInOut(duration: 0.2)) { shrineFocusStage = stage } }
+            return
+        }
+        if let stand = WorldLayout.northStands[key] { walkNorth(to: stand, at: key) }
+    }
+
+    private func walkNorth(to point: CGPoint, at key: String) {
+        withAnimation(.easeInOut(duration: 0.2)) { showBridgeCard = false }
+        let d = hypot(point.x - northAvatar.x, point.y - northAvatar.y)
+        withAnimation(.easeInOut(duration: 0.4 + Double(d) * 2)) { northAvatar = point }
+        northAt = key
+    }
+
+    /// Spend logs on the bridge: it appears over the water and the east side opens.
+    private func buildBridge() {
+        guard LocalStorageService.shared.buildNorthBridge(cost: WorldLayout.northBridgeCost, for: hotaruUserId) else {
+            UINotificationFeedbackGenerator().notificationOccurred(.error)
+            return
+        }
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        withAnimation(.easeInOut(duration: 0.2)) { showBridgeCard = false }
+        bridgeAppear = 0
+        bridgeBuilt = true
+        withAnimation(.easeOut(duration: 1.0)) { bridgeAppear = 1 }
     }
 
     /// Once its lantern has been lit with a bottle, the kobune glows (and the
@@ -1304,25 +1355,41 @@ struct MainMapView: View {
                               canLight: stage.canLightCandles(litCandles: litCandles),
                               goalProgress: stage.goalProgress(swings: swings, hotaru: hotaru),
                               progressText: hotaruGoal.map { "\(min(hotaru, $0))/\($0)" },
-                              onTap: {
-                                  showBoatBubble = false
-                                  withAnimation(.easeInOut(duration: 0.2)) { shrineFocusStage = stage }
-                              })
+                              onTap: { tapNorth(String(stage.id)) })
                     .position(x: stage.mapPosition.x * size.width, y: stage.mapPosition.y * size.height)
                     .opacity(northVisibility(String(stage.id)))
                     .allowsHitTesting(northVisibility(String(stage.id)) > 0)
             }
 
             // The forest on the south-west: the log stage's place (placeholder until it's built)
-            ForestPlaceholderView(showNote: showForestNote, onTap: {
-                withAnimation(.easeInOut(duration: 0.2)) { showForestNote.toggle() }
-            }, onHajime: {
-                withAnimation(.easeInOut(duration: 0.15)) { showForestNote = false }
-                startStageSession(Stage.forest)
-            })
+            ForestPlaceholderView(onTap: { tapNorth("forest") })
             .position(x: WorldLayout.northForest.x * size.width, y: WorldLayout.northForest.y * size.height)
             .opacity(northVisibility("forest"))
             .allowsHitTesting(northVisibility("forest") > 0)
+
+            // The bridge over the water to the east side, once built
+            if bridgeBuilt {
+                PlankBridgeView(from: CGPoint(x: WorldLayout.northBridgeWest.x * size.width,
+                                              y: WorldLayout.northBridgeWest.y * size.height),
+                                to: CGPoint(x: WorldLayout.northBridgeEast.x * size.width,
+                                            y: WorldLayout.northBridgeEast.y * size.height))
+                    .frame(width: size.width, height: size.height)
+                    .opacity(Double(bridgeAppear) * Double(portLight))
+            }
+
+            // The sign at the water: a bridge is needed (and, with enough logs, BUILD)
+            if landed && !bridgeBuilt {
+                BridgeSignView(showCard: showBridgeCard,
+                               logsHeld: LocalStorageService.shared.getLogCount(for: hotaruUserId),
+                               cost: WorldLayout.northBridgeCost,
+                               onTap: { withAnimation(.easeInOut(duration: 0.2)) { showBridgeCard.toggle() } },
+                               onBuild: buildBridge)
+                    .position(x: WorldLayout.northBridgeSign.x * size.width,
+                              y: WorldLayout.northBridgeSign.y * size.height)
+                    .opacity(Double(portLight))
+                    .allowsHitTesting(portLight > 0)
+                    .zIndex(5)
+            }
 
             // The two rocks at the dock; once the shimenawa hangs between them,
             // this island is open to you. Dim in the dark until the port is lit.

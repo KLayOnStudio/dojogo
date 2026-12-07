@@ -42,6 +42,26 @@ enum WorldLayout {
     static let northUpStand = northPixel(46, 56)
     /// The forest on the south-west: the log stage's place (placeholder for now).
     static let northForest = northPixel(14, 49)             // on the green west side (trees stand below center)
+
+    /// Where the avatar stands at each north island place (tap once to walk there,
+    /// again to enter). Keys: stage ids as strings, and "forest".
+    static let northStands: [String: CGPoint] = [
+        "101": northPixel(46, 56),     // beside SHORE (also where the walk up from the dock ends)
+        "102": northPixel(31, 37),     // beside the north-west gate, at the top of the water
+        "forest": northPixel(24, 53),  // beside the forest
+        "103": northPixel(43, 54),     // below the east gate, across the water
+    ]
+
+    /// The water in the middle (the nakago-ana pool) cuts the east side off: the east gate
+    /// needs a bridge, built with logs. The volcano on the north rim (art to come) closes
+    /// the way round.
+    static let northBridgeCost = 10
+    /// West bank of the water: where the avatar stops without a bridge, and the sign.
+    static let northBankStand = northPixel(24, 52)
+    static let northBridgeSign = northPixel(28.5, 45.5)
+    /// The bridge across the water, as two ends (art pixels (27, 47) → (39, 47)).
+    static let northBridgeWest = northPixel(27, 47)
+    static let northBridgeEast = northPixel(39, 47)
     /// The dock's stage: the island's first, lit together with the port.
     static let northDockStageId = 101
     /// Center of the pool of light the shimenawa opens around the port (north island coordinates).
