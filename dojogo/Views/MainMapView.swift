@@ -34,8 +34,13 @@ struct MainMapView: View {
     /// The avatar on the north island (north island coordinates): steps ashore at the
     /// dock, then walks up the island to the SHORE gate.
     @State private var northAvatar: CGPoint = WorldLayout.northUpStand
-    /// North island areas lit by clearing stages ("102", "103", "forest"); the newest
-    /// ones fade in with `newNorthAmount`.
+    /// North island: places REVEALED by clearing stages ("102", "103", "forest") show in
+    /// the half-dark; the newest fade in with `newShownAmount`.
+    @State private var northShown: [String] = []
+    @State private var newShown: [String] = []
+    @State private var newShownAmount: CGFloat = 1
+    /// North island stages that are OPEN (all candles lit) are fully lit; the newest
+    /// light grows in with `newNorthAmount`.
     @State private var northLit: [String] = []
     @State private var newNorthLit: [String] = []
     @State private var newNorthAmount: CGFloat = 1
@@ -92,6 +97,10 @@ struct MainMapView: View {
                 Color.clear
                     .onAppear { mapSize = geometry.size }
                     .onChange(of: geometry.size) { _, size in mapSize = size }
+                    // A candle lit at a shrine may have opened its stage: light it on the way back
+                    .onChange(of: shrineFocusStage) { _, stage in
+                        if stage == nil { updateNorthLights(animated: true) }
+                    }
                 // World layer: sea, island maps and everything on them, under the camera.
                 // The top bar and navigation below stay fixed on screen.
                 ZStack {
@@ -667,6 +676,7 @@ struct MainMapView: View {
                 lastSessionReport = LocalStorageService.shared.getLastSessionReport(for: userId)
                 stageHotaru = LocalStorageService.shared.getStageHotaru(for: hotaruUserId)
                 updateNorthReveals(animated: true)
+                updateNorthLights(animated: true)
                 // Move avatar to current stage after progress update
                 if let current = self.currentStage {
                     withAnimation(.easeInOut(duration: 0.4)) {
@@ -821,6 +831,7 @@ struct MainMapView: View {
         portLight = landedIslands.contains(Island.north.rawValue) ? 1 : 0
         camera = .at(currentIsland)
         updateNorthReveals(animated: false)
+        updateNorthLights(animated: false)
     }
 
     // MARK: - North island: areas revealed by clearing stages
@@ -852,14 +863,46 @@ struct MainMapView: View {
     /// 0…1: how visible a north stage (or the forest) is. SHORE shows with the port light.
     private func northVisibility(_ key: String) -> Double {
         if key == String(WorldLayout.northDockStageId) { return Double(portLight) }
-        if newNorthLit.contains(key) { return Double(newNorthAmount) }
-        return northLit.contains(key) ? 1 : 0
+        if newShown.contains(key) { return Double(newShownAmount) }
+        return northShown.contains(key) ? 1 : 0
     }
 
-    /// Light up newly revealed areas: fading in when it just happened (back from a
+    /// Show newly revealed places: fading in when it just happened (back from a
     /// session), straight away when loading.
     private func updateNorthReveals(animated: Bool) {
         let keys = northRevealed()
+        let fresh = keys.filter { !northShown.contains($0) && !newShown.contains($0) }
+        guard animated, !fresh.isEmpty else {
+            northShown = keys
+            newShown = []
+            newShownAmount = 1
+            return
+        }
+        northShown = keys.filter { !fresh.contains($0) }
+        newShown = fresh
+        newShownAmount = 0
+        withAnimation(.easeOut(duration: 1.8).delay(0.6)) { newShownAmount = 1 }
+    }
+
+    /// Open stages (all candles lit) on the north island, by id.
+    private func northOpen() -> [String] {
+        guard landedIslands.contains(Island.north.rawValue) else { return [] }
+        let visible = [String(WorldLayout.northDockStageId)] + northRevealed()
+        #if DEBUG
+        // -openNorth: every visible stage counts as open (for checking the lights)
+        if ProcessInfo.processInfo.arguments.contains("-openNorth") {
+            return visible.filter { $0 != "forest" }
+        }
+        #endif
+        return Stage.northIslandStages
+            .filter { visible.contains(String($0.id)) && $0.isLit(litCandles: litCandles) }
+            .map { String($0.id) }
+    }
+
+    /// Light up newly opened stages: the light grows in (merging with any lit area
+    /// nearby) when it just happened, straight away when loading.
+    private func updateNorthLights(animated: Bool) {
+        let keys = northOpen()
         let fresh = keys.filter { !northLit.contains($0) && !newNorthLit.contains($0) }
         guard animated, !fresh.isEmpty else {
             northLit = keys
@@ -870,7 +913,7 @@ struct MainMapView: View {
         northLit = keys.filter { !fresh.contains($0) }
         newNorthLit = fresh
         newNorthAmount = 0
-        withAnimation(.easeOut(duration: 1.8).delay(0.6)) { newNorthAmount = 1 }
+        withAnimation(.easeInOut(duration: 1.6).delay(0.4)) { newNorthAmount = 1 }
     }
 
     #if DEBUG
@@ -899,6 +942,7 @@ struct MainMapView: View {
     ///   -autoReturn  (with -autoLand) sail home again 4 s after landing
     ///   -autoShrine  (with -autoLand) enter SHORE 4 s after landing
     ///   -revealNorth show every north gate and the forest, as if cleared
+    ///   -openNorth   treat every visible north stage as open (its candles lit)
     ///   -autoBag     (with -autoShrine) then open NIMOTSU (add -autoAskBottle for the bottle question)
     private func runWorldDebugLaunchOptions() {
         let args = ProcessInfo.processInfo.arguments
@@ -1036,6 +1080,7 @@ struct MainMapView: View {
                 landedIslands = LocalStorageService.shared.getLandedIslands(for: hotaruUserId)
             }
             updateNorthReveals(animated: true)
+            updateNorthLights(animated: true)
             withAnimation(.easeOut(duration: 1.2)) { portLight = 1 }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) {
                 // Step ashore, then walk up the island

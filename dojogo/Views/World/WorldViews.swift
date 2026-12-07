@@ -93,41 +93,99 @@ struct WorldFogView: View, Animatable {
         set { portLight = newValue.first; newAreaAmount = newValue.second }
     }
 
-    /// How much of the darkness lifts over the whole north island once landed
-    /// (0 = none, 1 = fully lit). 0.5 leaves it half-dark: a silhouette.
+    /// How much of the darkness lifts over the north island's whole screen once the
+    /// shimenawa is tied (0 = none, 1 = fully lit). 0.5 leaves it half-dark.
     static let islandReveal: CGFloat = 0.5
 
-    /// The whole north island, half-lit: a soft ellipse over the art's island (columns ~3–62, rows ~24–84).
-    private func islandSilhouette(_ ctx: GraphicsContext, amount: CGFloat) {
-        var ctx = ctx
-        let center = WorldLayout.world(WorldLayout.northPixel(32.5, 54), on: .north)
-        let c = CGPoint(x: (center.x - origin.x) * screen.width, y: (center.y - origin.y) * screen.height)
-        let rx = (WorldLayout.northPixel(64, 0).x - WorldLayout.northPixel(1, 0).x) / 2 * screen.width
-        let ry = (WorldLayout.northPixel(0, 88).y - WorldLayout.northPixel(0, 20).y) / 2 * screen.height
+    /// Light radii, as fractions of the screen width (times northArtScale).
+    static let portRadius: CGFloat = 0.268
+    static let stageRadius: CGFloat = 0.214
+
+    /// The north island's whole screen, half-lit once landed, with soft edges.
+    private func northHalfLight(_ ctx: GraphicsContext, amount: CGFloat) {
         let a = Self.islandReveal * amount
-        ctx.translateBy(x: c.x, y: c.y)
-        ctx.scaleBy(x: 1, y: ry / rx)
-        ctx.fill(Path(ellipseIn: CGRect(x: -rx, y: -rx, width: 2 * rx, height: 2 * rx)),
-                 with: .radialGradient(Gradient(stops: [.init(color: .black.opacity(a), location: 0),
-                                                        .init(color: .black.opacity(a), location: 0.75),
-                                                        .init(color: .black.opacity(0), location: 1)]),
-                                       center: .zero, startRadius: 0, endRadius: rx))
+        guard a > 0 else { return }
+        let top = WorldLayout.world(CGPoint(x: 0, y: 0), on: .north)
+        let r = CGRect(x: (top.x - origin.x) * screen.width, y: (top.y - origin.y) * screen.height,
+                       width: screen.width, height: screen.height)
+        let feather = screen.height * 0.18
+        for i in 0..<6 {
+            let grow = feather * CGFloat(i) / 5
+            ctx.fill(Path(roundedRect: r.insetBy(dx: -grow, dy: -grow), cornerRadius: grow + 20),
+                     with: .color(.black.opacity(a * (i == 0 ? 1 : 0.18))))
+        }
     }
 
-    /// A soft ellipse of light around a world point, sized to the island art.
-    private func pool(_ ctx: GraphicsContext, at p: CGPoint, rx rxFrac: CGFloat, ry ryFrac: CGFloat, amount: CGFloat) {
-        guard amount > 0 else { return }
-        var ctx = ctx
-        let c = CGPoint(x: (p.x - origin.x) * screen.width, y: (p.y - origin.y) * screen.height)
-        let rx = rxFrac * screen.width * amount * WorldLayout.northArtScale
-        let ry = ryFrac * screen.height * amount * WorldLayout.northArtScale
-        ctx.translateBy(x: c.x, y: c.y)
-        ctx.scaleBy(x: 1, y: ry / rx)
-        ctx.fill(Path(ellipseIn: CGRect(x: -rx, y: -rx, width: 2 * rx, height: 2 * rx)),
-                 with: .radialGradient(Gradient(stops: [.init(color: .black, location: 0),
-                                                        .init(color: .black, location: 0.55),
-                                                        .init(color: .black.opacity(0), location: 1)]),
-                                       center: .zero, startRadius: 0, endRadius: rx))
+    /// A circle of light, in this view's points.
+    private struct Light { var c: CGPoint; var r: CGFloat }
+
+    /// The smallest circle around both circles (exact for two; used incrementally for more).
+    private static func enclose(_ a: Light, _ b: Light) -> Light {
+        let dx = b.c.x - a.c.x, dy = b.c.y - a.c.y
+        let d = (dx * dx + dy * dy).squareRoot()
+        if d + b.r <= a.r { return a }
+        if d + a.r <= b.r { return b }
+        let r = (a.r + d + b.r) / 2
+        let t = (r - a.r) / d
+        return Light(c: CGPoint(x: a.c.x + dx * t, y: a.c.y + dy * t), r: r)
+    }
+
+    private static func enclose(_ lights: [Light]) -> Light? {
+        let sorted = lights.sorted { $0.r > $1.r }
+        guard var acc = sorted.first else { return nil }
+        for l in sorted.dropFirst() { acc = enclose(acc, l) }
+        return acc
+    }
+
+    /// Open areas on the north island (the port and open stages), merged: circles that
+    /// touch or sit close become one circle around them all. A newly opened stage's light
+    /// grows from the old circle to the merged one with `newAreaAmount`.
+    private func northLights(_ ctx: GraphicsContext) {
+        func light(_ p: CGPoint, _ frac: CGFloat) -> Light {
+            Light(c: CGPoint(x: (p.x - origin.x) * screen.width, y: (p.y - origin.y) * screen.height),
+                  r: frac * screen.width * WorldLayout.northArtScale)
+        }
+        var all: [(Light, Bool)] = []   // (light, isNew)
+        if portLight > 0 {
+            var port = light(WorldLayout.world(WorldLayout.northPortLight, on: .north), Self.portRadius)
+            port.r *= portLight
+            all.append((port, false))
+        }
+        all += areaLights.map { (light($0, Self.stageRadius), false) }
+        all += newAreaLights.map { (light($0, Self.stageRadius), true) }
+        guard !all.isEmpty else { return }
+
+        // Group lights that touch or nearly touch (gap under 20% of their radii)
+        var group = Array(0..<all.count)
+        func root(_ i: Int) -> Int { var i = i; while group[i] != i { i = group[i] }; return i }
+        for i in 0..<all.count {
+            for j in (i + 1)..<all.count {
+                let a = all[i].0, b = all[j].0
+                let d = hypot(a.c.x - b.c.x, a.c.y - b.c.y)
+                if d < (a.r + b.r) * 1.2 { group[root(j)] = root(i) }
+            }
+        }
+        for g in Set((0..<all.count).map(root)) {
+            let members = (0..<all.count).filter { root($0) == g }.map { all[$0] }
+            guard let full = Self.enclose(members.map(\.0)) else { continue }
+            var shown = full
+            if members.contains(where: { $0.1 }) {
+                if let old = Self.enclose(members.filter { !$0.1 }.map(\.0)) {
+                    let t = newAreaAmount
+                    shown = Light(c: CGPoint(x: old.c.x + (full.c.x - old.c.x) * t, y: old.c.y + (full.c.y - old.c.y) * t),
+                                  r: old.r + (full.r - old.r) * t)
+                } else {
+                    shown.r = full.r * newAreaAmount
+                }
+            }
+            guard shown.r > 0 else { continue }
+            ctx.fill(Path(ellipseIn: CGRect(x: shown.c.x - shown.r, y: shown.c.y - shown.r,
+                                            width: 2 * shown.r, height: 2 * shown.r)),
+                     with: .radialGradient(Gradient(stops: [.init(color: .black, location: 0),
+                                                            .init(color: .black, location: 0.55),
+                                                            .init(color: .black.opacity(0), location: 1)]),
+                                           center: shown.c, startRadius: 0, endRadius: shown.r))
+        }
     }
 
     var body: some View {
@@ -155,17 +213,11 @@ struct WorldFogView: View, Animatable {
                                                center: c, startRadius: 0, endRadius: r))
             }
 
-            // Two levels of dark on the north island: once the shimenawa is hung (portLight),
-            // the whole island lifts to half-dark so its silhouette shows; open areas below
-            // are fully lit.
-            if portLight > 0 { islandSilhouette(ctx, amount: portLight) }
-
-            // Areas opened by clearing stages
-            for p in areaLights { pool(ctx, at: p, rx: 0.214, ry: 0.116, amount: 1) }
-            for p in newAreaLights { pool(ctx, at: p, rx: 0.214, ry: 0.116, amount: newAreaAmount) }
-
-            // The port: an ellipse of light, solid in the middle, soft at the rim
-            pool(ctx, at: WorldLayout.world(WorldLayout.northPortLight, on: .north), rx: 0.268, ry: 0.143, amount: portLight)
+            // Two levels of dark on the north island: once the shimenawa is tied, its whole
+            // screen lifts to half-dark; the port and open stages are fully lit, nearby
+            // lights merging into one circle.
+            northHalfLight(ctx, amount: portLight)
+            northLights(ctx)
         }
         .allowsHitTesting(false)
     }
