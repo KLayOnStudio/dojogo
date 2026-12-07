@@ -1362,6 +1362,13 @@ struct MainMapView: View {
             }
 
             // The forest on the south-west: the log stage's place (placeholder until it's built)
+            // The volcano on the north rim (placeholder art): no way round the water
+            if landed {
+                VolcanoPlaceholderView(px: 5)
+                    .position(x: WorldLayout.northVolcano.x * size.width, y: WorldLayout.northVolcano.y * size.height)
+                    .opacity(Double(portLight))
+            }
+
             ForestPlaceholderView(onTap: { tapNorth("forest") })
             .position(x: WorldLayout.northForest.x * size.width, y: WorldLayout.northForest.y * size.height)
             .opacity(northVisibility("forest"))

@@ -610,6 +610,58 @@ struct BridgeSignView: View {
     }
 }
 
+/// Placeholder volcano for the north rim, in pixel cells: a cone with a glowing crater
+/// and a wisp of smoke. 18×14 pixels at `px` points each. To be replaced by the user's art.
+struct VolcanoPlaceholderView: View {
+    var px: CGFloat = 5
+
+    private static let rock = Color(red: 0.36, green: 0.30, blue: 0.27)
+    private static let rockLight = Color(red: 0.48, green: 0.41, blue: 0.36)
+    private static let rockDark = Color(red: 0.24, green: 0.20, blue: 0.18)
+    private static let lava = Color(red: 0.98, green: 0.45, blue: 0.16)
+    private static let glow = Color(red: 1.0, green: 0.78, blue: 0.35)
+    private static let smoke = Color(white: 0.75)
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 8)) { tl in
+            let t = tl.date.timeIntervalSinceReferenceDate
+            Canvas { ctx, _ in
+                let p = px
+                func cell(_ x: Int, _ y: Int, _ c: Color) {
+                    ctx.fill(Path(CGRect(x: CGFloat(x) * p, y: CGFloat(y) * p, width: p, height: p)), with: .color(c))
+                }
+                // Cone: rows 4…13, widening downward
+                for row in 4..<14 {
+                    let half = 2 + (row - 4)
+                    for x in (9 - half)...(8 + half) where x >= 0 && x < 18 {
+                        let left = x < 9
+                        var c = left ? Self.rockLight : Self.rock
+                        if (x + row) % 4 == 0 { c = Self.rockDark }
+                        cell(x, row, c)
+                    }
+                }
+                // Crater rim and lava
+                for x in 7...10 { cell(x, 4, Self.rockDark) }
+                for x in 8...9 { cell(x, 4, Self.lava) }
+                let flicker = 0.5 + 0.5 * sin(t * 5)
+                cell(8, 3, Self.glow.opacity(0.4 + 0.4 * flicker))
+                cell(9, 3, Self.lava.opacity(0.5 + 0.4 * (1 - flicker)))
+                // Lava streaks
+                cell(8, 5, Self.lava); cell(9, 6, Self.lava.opacity(0.7)); cell(8, 7, Self.lava.opacity(0.5))
+                // Smoke puffs drifting up
+                for k in 0..<3 {
+                    let phase = (t * 0.35 + Double(k) / 3).truncatingRemainder(dividingBy: 1)
+                    let y = 3 - Int(phase * 4)
+                    let x = 9 + Int(sin(phase * 6 + Double(k)) * 1.5)
+                    if y >= 0 { cell(x, y, Self.smoke.opacity(0.6 * (1 - phase))) }
+                }
+            }
+            .frame(width: 18 * px, height: 14 * px)
+        }
+        .allowsHitTesting(false)
+    }
+}
+
 /// A plank bridge between two points (in this view's points), drawn in pixel steps.
 struct PlankBridgeView: View {
     let from: CGPoint

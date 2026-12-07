@@ -37,16 +37,19 @@ enum WorldLayout {
     static let northDockRocks = northPixel(31, 72)          // in the surf below the south shore
     /// Where the avatar stands once landed: on the dock at the land end of the pier
     /// (north island coordinates, avatar center).
-    static let northDockStand = northPixel(44, 63)          // stepping ashore: on the sand by the rocks
+    static let northDockStand = northPixel(28, 64)          // stepping ashore: on the sand by the rocks (west of the water)
     /// Where the avatar walks to after stepping ashore: up on the island, beside the SHORE gate.
-    static let northUpStand = northPixel(46, 56)
+    static let northUpStand = northPixel(21, 59)            // left of SHORE: the west side, with the forest
     /// The forest on the south-west: the log stage's place (placeholder for now).
-    static let northForest = northPixel(14, 49)             // on the green west side (trees stand below center)
+    static let northForest = northPixel(13, 46)             // on the green west side (trees stand below center)
+    /// The volcano on the north rim (placeholder until the user's art): it closes the way
+    /// round the water, so the east side needs the bridge.
+    static let northVolcano = northPixel(35, 26)
 
     /// Where the avatar stands at each north island place (tap once to walk there,
     /// again to enter). Keys: stage ids as strings, and "forest".
     static let northStands: [String: CGPoint] = [
-        "101": northPixel(46, 56),     // beside SHORE (also where the walk up from the dock ends)
+        "101": northPixel(21, 59),     // left of SHORE (also where the walk up from the dock ends)
         "102": northPixel(31, 37),     // beside the north-west gate, at the top of the water
         "forest": northPixel(24, 53),  // beside the forest
         "103": northPixel(43, 54),     // below the east gate, across the water
