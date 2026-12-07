@@ -91,6 +91,9 @@ struct ShrineFocusView: View {
                     if stage.id == Stage.forest.id {
                         // The forest stage: its pines, enlarged
                         ForestPinesView(px: 8)
+                    } else if stage.id == 105 {
+                        // The volcano stage, enlarged
+                        VolcanoPlaceholderView(px: 9)
                     } else {
                         Image(stage.gateSprite)
                             .interpolation(.none)

@@ -23,52 +23,50 @@ enum WorldLayout {
     static let homeBoat = CGPoint(x: 0.13, y: 0.22)
     // North island positions are pixels (u, v) on the Tsuba island art
     // (art/tsubashimaSprite.png, 64×96), converted by `northPixel`.
-    static let northBoat = northPixel(55, 76)               // moored to the right of the dock rocks
-    /// Off the south port, where the long voyage leg ends before gliding in to the dock.
-    static let northOffshore = northPixel(50, 85)
+    static let northBoat = northPixel(6, 77)                // moored left of the dock rocks (south-west)
+    /// Off the south-west shore, where the long voyage leg ends before gliding in to the dock.
+    static let northOffshore = northPixel(12, 88)
     /// Where the lit sea route north ends (north island coordinates); the island
     /// past it stays dark until a shimenawa is hung at the dock.
-    static let northMistY: CGFloat = northPixel(0, 80).y     // just below the moored boat
+    static let northMistY: CGFloat = northPixel(0, 82).y     // just below the moored boat
     /// Where the avatar stands to board at home (avatar draws +30 pt to the right of this).
     static let homeDock = CGPoint(x: 0.16, y: 0.24)
 
     /// The two rocks at the dock (art/dockRocks.png): hanging the shimenawa between
     /// them is what lets you land. Center of the art, in north island coordinates.
-    static let northDockRocks = northPixel(31, 72)          // in the surf below the south shore
-    /// Where the avatar stands once landed: on the dock at the land end of the pier
-    /// (north island coordinates, avatar center).
-    static let northDockStand = northPixel(28, 64)          // stepping ashore: on the sand by the rocks (west of the water)
-    /// Where the avatar walks to after stepping ashore: up on the island, beside the SHORE gate.
-    static let northUpStand = northPixel(21, 59)            // left of SHORE: the west side, with the forest
-    /// The forest on the south-west: the log stage's place (placeholder for now).
-    static let northForest = northPixel(13, 46)             // on the green west side (trees stand below center)
-    /// The volcano on the north rim (placeholder until the user's art): it closes the way
-    /// round the water, so the east side needs the bridge.
+    static let northDockRocks = northPixel(19, 71)          // in the surf off the south-west shore
+    /// Stepping ashore: on the sand above the rocks (north island coordinates, avatar center).
+    static let northDockStand = northPixel(21, 65)
+    /// Where the avatar walks to after stepping ashore: up on the island, left of SHORE.
+    static let northUpStand = northPixel(22, 61)
+    /// The dock's stage: the island's first, lit together with the port.
+    static let northDockStageId = 101
+    /// Center of the pool of light the shimenawa opens around the port (north island coordinates).
+    static let northPortLight = northPixel(22, 63)
+
+    /// The island's way round (user's design, 2026-12-07): land west; rocks east of SHORE
+    /// close the south shore; the FOREST in the middle-west blocks the way north until
+    /// enough logs are cut there (the path clears); then the north-west gate, the VOLCANO
+    /// (a stage) on the north rim, and round to the east gate.
+    static let northForest = northPixel(22, 46)             // middle-west, across the way north
     static let northVolcano = northPixel(35, 26)
+    static let northRockPile = northPixel(47, 60)           // east of SHORE: closes the south shore
+    /// Logs cut in the forest (in total, not spent) that clear the path north.
+    static let northPathCost = 10
+    /// The cleared path, as art pixels: SHORE → through the forest → north-west gate →
+    /// past the volcano → the east gate.
+    static let northPath: [CGPoint] = [(23, 58), (22, 51), (21, 44), (22, 38), (27, 33),
+                                       (35, 33), (43, 34), (48, 39), (48, 46)].map { northPixel($0.0, $0.1) }
 
     /// Where the avatar stands at each north island place (tap once to walk there,
     /// again to enter). Keys: stage ids as strings, and "forest".
     static let northStands: [String: CGPoint] = [
-        "101": northPixel(21, 59),     // left of SHORE (also where the walk up from the dock ends)
-        "102": northPixel(31, 37),     // beside the north-west gate, at the top of the water
-        "forest": northPixel(24, 53),  // beside the forest
-        "103": northPixel(43, 54),     // below the east gate, across the water
+        "101": northPixel(22, 61),     // left of SHORE (also where the walk up from the dock ends)
+        "forest": northPixel(14, 57),  // at the forest's south edge (where the way is blocked)
+        "102": northPixel(27, 35),     // beside the north-west gate
+        "105": northPixel(40, 36),     // below the volcano
+        "103": northPixel(43, 54),     // below the east gate
     ]
-
-    /// The water in the middle (the nakago-ana pool) cuts the east side off: the east gate
-    /// needs a bridge, built with logs. The volcano on the north rim (art to come) closes
-    /// the way round.
-    static let northBridgeCost = 10
-    /// West bank of the water: where the avatar stops without a bridge, and the sign.
-    static let northBankStand = northPixel(24, 52)
-    static let northBridgeSign = northPixel(28.5, 45.5)
-    /// The bridge across the water, as two ends (art pixels (27, 47) → (39, 47)).
-    static let northBridgeWest = northPixel(27, 47)
-    static let northBridgeEast = northPixel(39, 47)
-    /// The dock's stage: the island's first, lit together with the port.
-    static let northDockStageId = 101
-    /// Center of the pool of light the shimenawa opens around the port (north island coordinates).
-    static let northPortLight = northPixel(32, 64)
 
     /// Voyage waypoints, in WORLD units: the boat rounds the home island's
     /// north-west shore (bending past `homeSailBend`) to `homeSailTop`, just
@@ -76,7 +74,7 @@ enum WorldLayout {
     static let homeSailTop = CGPoint(x: 0.5, y: -0.04)
     static let homeSailBend = CGPoint(x: 0.15, y: -0.05)
     /// Straight below the north island's pier, where a voyage home starts out.
-    static let northSailBottom = CGPoint(x: 0.5, y: northPixel(32, 90).y + northIslandOffsetY)
+    static let northSailBottom = CGPoint(x: northPixel(14, 92).x, y: northPixel(14, 92).y + northIslandOffsetY)
 
     /// The north island art is drawn at this fraction of the map's height, around
     /// `northArtAnchor`, so the whole island shows with ocean on both sides.
@@ -176,7 +174,7 @@ extension Stage {
             description: "The shrine by the pier has waited in the dark. Bring it light.",
             swingsRequired: 100,
             cueConfig: CueConfigValues(interSwingSec: 2.0, useRandomInterval: false, randomRangeMin: 2.0, randomRangeMax: 4.0),
-            mapPosition: WorldLayout.northPixel(33, 57),  // the green south tip, above the dock, inside the port light
+            mapPosition: WorldLayout.northPixel(35, 57),  // the green south tip
             candlesRequired: 1,
             goals: [.hotaru(5)]                         // 15 clean swings at best
         ),
@@ -187,9 +185,20 @@ extension Stage {
             description: "Shifting rhythm under the pines. Stay ready.",
             swingsRequired: 200,
             cueConfig: CueConfigValues(interSwingSec: 1.5, useRandomInterval: true, randomRangeMin: 1.2, randomRangeMax: 2.0),
-            mapPosition: WorldLayout.northPixel(21, 35),  // north-west of the island; revealed by clearing SHORE
+            mapPosition: WorldLayout.northPixel(17, 33),  // north-west, past the forest
             candlesRequired: 3,
             goals: [.hotaru(8), .swings(200)]           // placeholder until the gate is built
+        ),
+        Stage(
+            id: 105,
+            name: "VOLCANO",
+            subtitle: "Heat and patience",
+            description: "The mountain smoulders. Keep your rhythm through the heat.",
+            swingsRequired: 250,
+            cueConfig: CueConfigValues(interSwingSec: 1.5, useRandomInterval: true, randomRangeMin: 1.0, randomRangeMax: 2.0),
+            mapPosition: WorldLayout.northVolcano,      // on the north rim; drawn as the volcano, not a gate
+            candlesRequired: 3,
+            goals: [.hotaru(9), .swings(250)]           // placeholder
         ),
         Stage(
             id: 103,
@@ -198,7 +207,7 @@ extension Stage {
             description: "Quick cues on the old stones. Strike clean.",
             swingsRequired: 300,
             cueConfig: CueConfigValues(interSwingSec: 1.0, useRandomInterval: true, randomRangeMin: 0.8, randomRangeMax: 1.5),
-            mapPosition: WorldLayout.northPixel(51, 46),  // east of the island; revealed by clearing the north-west gate
+            mapPosition: WorldLayout.northPixel(51, 46),  // east of the island, the last on the way round
             candlesRequired: 3,
             goals: [.hotaru(10), .swings(300)]          // placeholder until the gate is built
         ),

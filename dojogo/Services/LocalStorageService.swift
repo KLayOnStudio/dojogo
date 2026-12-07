@@ -12,7 +12,7 @@ class LocalStorageService: ObservableObject {
     private let stageSwingsKeyPrefix = "stage_swings_"
     private let hotaruCountKeyPrefix = "hotaru_count_"
     private let logCountKeyPrefix = "log_count_"
-    private let northBridgeKeyPrefix = "north_bridge_built_"
+    private let logsCutKeyPrefix = "logs_cut_total_"
     private let landedIslandsKeyPrefix = "landed_islands_v2_"   // v2: landing now needs a shimenawa
     private let shimenawaHeldKeyPrefix = "shimenawa_held_"
     private let boatShimenawaTakenKeyPrefix = "boat_shimenawa_taken_"
@@ -224,26 +224,18 @@ class LocalStorageService: ObservableObject {
         userDefaults.integer(forKey: logCountKeyPrefix + userId)
     }
 
-    /// Adds to the user's log total and returns the new total.
+    /// Adds to the user's log total (and, for new logs, to the logs ever cut) and returns the new total.
     @discardableResult
     func addLogs(_ count: Int, for userId: String) -> Int {
         let total = getLogCount(for: userId) + count
         userDefaults.set(total, forKey: logCountKeyPrefix + userId)
+        if count > 0 { userDefaults.set(getLogsCut(for: userId) + count, forKey: logsCutKeyPrefix + userId) }
         return total
     }
 
-    // MARK: - North island bridge (built with logs, over the water to the east side)
-
-    func isNorthBridgeBuilt(for userId: String) -> Bool {
-        userDefaults.bool(forKey: northBridgeKeyPrefix + userId)
-    }
-
-    /// Spends `cost` logs on the bridge. False if there aren't enough (nothing changes).
-    func buildNorthBridge(cost: Int, for userId: String) -> Bool {
-        guard !isNorthBridgeBuilt(for: userId), getLogCount(for: userId) >= cost else { return false }
-        userDefaults.set(getLogCount(for: userId) - cost, forKey: logCountKeyPrefix + userId)
-        userDefaults.set(true, forKey: northBridgeKeyPrefix + userId)
-        return true
+    /// Logs ever cut in the forest (spending logs doesn't lower it): clears the north path.
+    func getLogsCut(for userId: String) -> Int {
+        userDefaults.integer(forKey: logsCutKeyPrefix + userId)
     }
 
     // MARK: - World (islands)
@@ -325,7 +317,7 @@ class LocalStorageService: ObservableObject {
     func resetWorldForTesting(for userId: String) {
         for prefix in [landedIslandsKeyPrefix, shimenawaHeldKeyPrefix, boatShimenawaTakenKeyPrefix, kobuneAwakenedKeyPrefix,
                        firstBottleSeenKeyPrefix,
-                       currentIslandKeyPrefix, litCandlesKeyPrefix, stageHotaruKeyPrefix, northBridgeKeyPrefix] {
+                       currentIslandKeyPrefix, litCandlesKeyPrefix, stageHotaruKeyPrefix] {
             userDefaults.removeObject(forKey: prefix + userId)
         }
     }
