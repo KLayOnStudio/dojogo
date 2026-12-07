@@ -81,6 +81,7 @@ struct MainMapView: View {
     @State private var showDebugAvatarBuilder = false
     @State private var showHotaruPreview = false
     @State private var showLogPreview = false
+    @State private var showLogCatchPreview = false
     #endif
     @State private var boatBob: CGFloat = 0
     @State private var boatSway: CGFloat = 0
@@ -705,6 +706,9 @@ struct MainMapView: View {
         .fullScreenCover(isPresented: $showLogPreview) {
             LogCutPreviewView()
         }
+        .fullScreenCover(isPresented: $showLogCatchPreview) {
+            LogCatchPreviewView()
+        }
         .fullScreenCover(isPresented: $showHotaruPreview) {
             HotaruPreviewView()
         }
@@ -955,6 +959,9 @@ struct MainMapView: View {
         // -customAvatar: wear a sample custom avatar; -avatarBuilder: open the builder
         if args.contains("-customAvatar") {
             selectedAvatar = "c1:020102010202040103"
+        }
+        if args.contains("-logCatchPreview") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { showLogCatchPreview = true }
         }
         if args.contains("-logPreview") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) { showLogPreview = true }

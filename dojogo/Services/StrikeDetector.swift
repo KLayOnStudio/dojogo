@@ -44,6 +44,10 @@ final class StrikeDetector {
         let peakAccel: Float       // m/s², max user acceleration during the swing
         var tiltDeg: Float = 0     // swing axis vs horizontal
         var twistPct: Float = 0    // rotation off the main axis
+        /// Which way the cut leaned, seen by the player: > 0 = from upper LEFT to lower
+        /// right, < 0 = from upper RIGHT to lower left (magnitude = tiltDeg). Uses the
+        /// phone's own left–right (x) axis, which faces the player when mounted.
+        var tiltSignedDeg: Float = 0
 
         /// Lenient thresholds for a casual game (straight swings tested at ≤2° / ≤3%).
         static let maxStraightTilt: Float = 7
@@ -53,18 +57,22 @@ final class StrikeDetector {
 
     /// Running ω·ωᵀ (world frame) over the current swing, for straightness.
     private var axisSum = simd_float3x3()
+    /// The device's x axis (its left–right) in the world frame, at the latest sample.
+    private var deviceRight = SIMD3<Float>(1, 0, 0)
 
     private func addToAxisSum(_ s: IMUSample, gyro: SIMD3<Float>) {
         let q = simd_quatf(ix: s.qx, iy: s.qy, iz: s.qz, r: s.qw)
-        let w = simd_length(q.vector) > 0.5 ? q.act(gyro) : gyro
+        let hasAttitude = simd_length(q.vector) > 0.5
+        let w = hasAttitude ? q.act(gyro) : gyro
+        if hasAttitude { deviceRight = q.act(SIMD3<Float>(1, 0, 0)) }
         axisSum += simd_float3x3(columns: (w * w.x, w * w.y, w * w.z))
     }
 
     /// Tilt (°) and twist (%) of the swing so far: the main axis of axisSum by power iteration.
-    private func straightness() -> (tilt: Float, twist: Float) {
+    private func straightness() -> (tilt: Float, twist: Float, signed: Float) {
         let m = axisSum
         let trace = m[0][0] + m[1][1] + m[2][2]
-        guard trace > 0 else { return (0, 0) }
+        guard trace > 0 else { return (0, 0, 0) }
         var v = simd_normalize(SIMD3<Float>(1, 0.5, 0.25))
         for _ in 0..<30 {
             let n = m * v
@@ -74,7 +82,11 @@ final class StrikeDetector {
         }
         let lambda = simd_dot(v, m * v)
         let tilt = asin(min(1, abs(v.z))) * 180 / .pi
-        return (tilt, 100 * max(0, 1 - lambda / trace))
+        // Point the axis to the player's right; then its right end raised (z > 0) means
+        // the blade came down from the upper left toward the lower right.
+        if simd_dot(v, deviceRight) < 0 { v = -v }
+        let signed = asin(max(-1, min(1, v.z))) * 180 / .pi
+        return (tilt, 100 * max(0, 1 - lambda / trace), signed)
     }
 
     private enum State {
@@ -126,9 +138,9 @@ final class StrikeDetector {
                 if peak >= config.minPeakOmega && sincePeak <= config.maxStopSec {
                     let st = straightness()
                     let strike = Strike(peakOmega: peak, stopMs: sincePeak * 1000, peakAccel: peakAccel,
-                                        tiltDeg: st.tilt, twistPct: st.twist)
-                    print(String(format: "🥢 STRIKE  peak %.1f rad/s  stop %.0f ms  accel %.1f m/s²  tilt %.1f°  twist %.1f%% %@",
-                                 strike.peakOmega, strike.stopMs, strike.peakAccel, strike.tiltDeg, strike.twistPct,
+                                        tiltDeg: st.tilt, twistPct: st.twist, tiltSignedDeg: st.signed)
+                    print(String(format: "🥢 STRIKE  peak %.1f rad/s  stop %.0f ms  accel %.1f m/s²  tilt %+.1f°  twist %.1f%% %@",
+                                 strike.peakOmega, strike.stopMs, strike.peakAccel, strike.tiltSignedDeg, strike.twistPct,
                                  strike.isStraight ? "STRAIGHT" : ""))
                     state = .cooldown(until: t + config.cooldownSec, axis: axis, strikeAt: t, bounce: 0)
                     onStrike?(strike)

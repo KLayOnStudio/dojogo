@@ -116,7 +116,8 @@ class GameViewModel: ObservableObject {
             // Live strike (tenouchi) detection — reacts within one sample of the stop
             strikeDetector.reset()
             strikeDetector.onStrike = { [weak cm] strike in
-                cm?.onStrike(accel: Double(strike.peakAccel), straight: strike.isStraight)
+                cm?.onStrike(accel: Double(strike.peakAccel), straight: strike.isStraight,
+                             tiltSigned: strike.tiltSignedDeg)
             }
             imuManager.onSample = { [weak self] sample in self?.strikeDetector.process(sample) }
         } else {

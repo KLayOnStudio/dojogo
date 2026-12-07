@@ -124,6 +124,7 @@ struct GuidedSessionOverlays: View {
                 LogCutView(lightTrigger: cueManager.warmLightTrigger,
                            cutTrigger: cueManager.logCutTrigger,
                            missTrigger: cueManager.logMissTrigger,
+                           crack: cueManager.logMissCrack,
                            logs: cueManager.logsEarned,
                            fadeSec: cueManager.config.warmLightFadeSec)
             }

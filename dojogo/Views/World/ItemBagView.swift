@@ -75,16 +75,6 @@ struct ItemBagView: View {
                     Text("× \(hotaruHeld)")
                         .font(.pixelify(size: 20, weight: .bold))
                         .foregroundColor(Self.lime)
-                    if logsHeld > 0 {
-                        Image("logSprite")
-                            .interpolation(.none)
-                            .resizable()
-                            .frame(width: 64.0 / 3, height: 64.0 / 3)
-                            .padding(.leading, 16)
-                        Text("× \(logsHeld)")
-                            .font(.pixelify(size: 20, weight: .bold))
-                            .foregroundColor(Color(red: 0.86, green: 0.66, blue: 0.42))
-                    }
                     Spacer()
                 }
 
@@ -104,7 +94,7 @@ struct ItemBagView: View {
                     }
                     .frame(width: 72)
                     slot { tegami }.frame(width: 72)
-                    slot { EmptyView() }.frame(width: 72)
+                    slot { logsBox }.frame(width: 72)
                     Spacer()
                 }
 
@@ -235,6 +225,27 @@ struct ItemBagView: View {
         withAnimation(.spring(response: 0.15, dampingFraction: 0.2)) { shake = 6 }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
             withAnimation(.spring(response: 0.25, dampingFraction: 0.5)) { shake = 0 }
+        }
+    }
+
+    /// Logs from the forest: the log icon, with how many in the corner of the box.
+    @ViewBuilder
+    private var logsBox: some View {
+        if logsHeld > 0 {
+            ZStack(alignment: .topTrailing) {
+                Image("logSprite")
+                    .interpolation(.none)
+                    .resizable()
+                    .frame(width: ItemArt.slotSize.width, height: ItemArt.slotSize.height)
+                    .frame(width: 72, height: 64)
+                Text("\(logsHeld)")
+                    .font(.pixelify(size: 12, weight: .bold))
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 1)
+                    .background(Color(red: 0.55, green: 0.38, blue: 0.22))
+                    .padding(4)
+            }
         }
     }
 

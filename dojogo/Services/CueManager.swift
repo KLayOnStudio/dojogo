@@ -59,7 +59,11 @@ final class CueManager: ObservableObject {
     @Published private(set) var logMissTrigger: Int = 0
     /// Log mode: logs earned this session.
     @Published private(set) var logsEarned: Int = 0
+    /// Log mode: the crack the latest miss leaves. Set before `logMissTrigger` bumps.
+    enum Crack { case fromLeft, fromRight, center }
+    private(set) var logMissCrack: Crack = .center
     private var lastStrikeStraight = false
+    private var lastStrikeTilt: Float = 0
     @Published private(set) var curtainProgress: CGFloat = 0
     @Published private(set) var curtainDirection: CurtainDirection = .bottomToTop
 
@@ -156,9 +160,10 @@ final class CueManager: ObservableObject {
 
     /// Call when StrikeDetector sees a tenouchi stop. Ends the swing immediately,
     /// so zanshin starts on the cut rather than at the next 1 Hz swing check.
-    func onStrike(accel: Double, straight: Bool = false) {
+    func onStrike(accel: Double, straight: Bool = false, tiltSigned: Float = 0) {
         guard !stopped, phase == .active || phase == .men else { return }
         lastStrikeStraight = straight
+        lastStrikeTilt = tiltSigned
         let r = config.strikeAccelRange
         strikeIntensity = min(1, max(0, (accel - r.lowerBound) / (r.upperBound - r.lowerBound)))
         print(String(format: "🥢   intensity %.2f", strikeIntensity))
@@ -202,10 +207,16 @@ final class CueManager: ObservableObject {
                     logsEarned += 1
                     logCutTrigger += 1
                 } else {
+                    // A leaning cut cracks from the corner it came from; anything else
+                    // (twist, no clean stop) cracks a little way down the middle
+                    logMissCrack = lastStrikeTilt >= StrikeDetector.Strike.maxStraightTilt ? .fromLeft
+                        : lastStrikeTilt <= -StrikeDetector.Strike.maxStraightTilt ? .fromRight : .center
+                    if !viaStrike { logMissCrack = .center }
                     logMissTrigger += 1
                 }
             }
             lastStrikeStraight = false
+            lastStrikeTilt = 0
             lastMenCueUptime = nil
             startPostSwingSequence()
             return

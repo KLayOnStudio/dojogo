@@ -8,7 +8,16 @@ struct ActionView: View {
     @State private var countdownDone = false
     @State private var showCollection = false   // hotaru catch scene between Yame and the report
     @State private var hotaruResult: ReportView.HotaruResult?
-    @State private var logResult: ReportView.HotaruResult?   // forest: logs cut this session
+    @State private var logResult: ReportView.HotaruResult?   // forest: logs caught this session
+    @State private var logsToCatch = 0                       // forest: >0 shows the catch game
+
+    /// Forest: keep the logs caught, then the report.
+    private func finishLogs(caught: Int) {
+        let userId = authViewModel.currentUser?.id ?? "guest"
+        let total = LocalStorageService.shared.addLogs(caught, for: userId)
+        logResult = .init(caught: caught, total: total)
+        showReport = true
+    }
 
     private func isPreSessionPhase(_ phase: CueManager.Phase) -> Bool {
         switch phase {
@@ -140,9 +149,15 @@ struct ActionView: View {
                             .padding(.bottom, 40)
                     }
                 }
-                .opacity(showCollection ? 0 : 1)
-                .allowsHitTesting(!showCollection)
+                .opacity(showCollection || logsToCatch > 0 ? 0 : 1)
+                .allowsHitTesting(!showCollection && logsToCatch == 0)
                 .animation(.easeOut(duration: 0.6), value: showCollection)
+
+                if logsToCatch > 0 {
+                    LogCatchView(count: logsToCatch) { caught in finishLogs(caught: caught) }
+                        .transition(.opacity)
+                        .zIndex(10)
+                }
             }
         }
         .onAppear {
@@ -164,11 +179,12 @@ struct ActionView: View {
         .onChange(of: gameViewModel.isSessionActive) { isActive in
             if !isActive && gameViewModel.currentSession != nil,
                let cm = gameViewModel.cueManager, cm.logMode {
-                // Forest: keep the wood, then straight to the report (no hotaru here)
-                let userId = authViewModel.currentUser?.id ?? "guest"
-                let total = LocalStorageService.shared.addLogs(cm.logsEarned, for: userId)
-                logResult = .init(caught: cm.logsEarned, total: total)
-                showReport = true
+                // Forest: catch the logs you cut in your NIMOTSU, then the report (no hotaru here)
+                if cm.logsEarned > 0 {
+                    logsToCatch = cm.logsEarned
+                } else {
+                    finishLogs(caught: 0)
+                }
             } else if !isActive && gameViewModel.currentSession != nil {
                 // Hotaru formed count toward the stage's goals, whether or not they're caught
                 if let stageId = gameViewModel.currentStageId,
