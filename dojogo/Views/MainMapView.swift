@@ -52,6 +52,7 @@ struct MainMapView: View {
     /// Trees cut to stumps on the forest's left: one per 3 logs cut, up to 3.
     @State private var forestStumps = 0
     @State private var showPathNote = false
+    @State private var showWreckNote = false
     @State private var shimenawaHeld = 0
     /// North island stages: candles lit and hotaru formed per stage id, and the stage entered (close up).
     @State private var litCandles: [Int: Int] = [:]
@@ -152,7 +153,7 @@ struct MainMapView: View {
                             .interpolation(.none)
                             .resizable()
                             .scaledToFill()
-                            .offset(y: (sin(t * 1.3)).rounded() * artPx)   // up and down, never sideways
+                            .offset(y: -max(0, sin(t * 1.3)).rounded() * artPx)   // rise one pixel and back; never below the rest line
                             .opacity(0.7 + 0.3 * sin(t * 2.1))
                     }
                 }
@@ -888,7 +889,7 @@ struct MainMapView: View {
         // Every place on the island shows once landed (dim until open); the way to the
         // east side is the bridge, not clearing stages
         _ = cleared
-        return ["105", "forest", "campaign"]
+        return ["105", "forest", "campaign", "103"]
     }
 
     /// North island coordinates of a revealed area.
@@ -1154,7 +1155,7 @@ struct MainMapView: View {
     /// logs are still needed.
     private func tapNorth(_ key: String) {
         showBoatBubble = false
-        let pastForest = key == "105"   // the volcano: up past the forest
+        let pastForest = key == "105" || key == "103"   // the volcano and the east gate: past the forest
         if pastForest && !pathCleared {
             walkNorth(to: WorldLayout.northStands["forest"] ?? northAvatar, at: "forest")
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) {
@@ -1425,6 +1426,31 @@ struct MainMapView: View {
                 .position(x: WorldLayout.northCampaign.x * size.width, y: WorldLayout.northCampaign.y * size.height)
                 .opacity(northVisibility("campaign"))
                 .allowsHitTesting(northVisibility("campaign") > 0)
+            }
+
+            // A broken boat off the north-east shore (placeholder): a hint of what logs are for
+            if landed {
+                Button(action: { withAnimation(.easeInOut(duration: 0.2)) { showWreckNote.toggle() } }) {
+                    BrokenBoatPlaceholderView(px: 4)
+                }
+                .buttonStyle(.plain)
+                .position(x: WorldLayout.northWreck.x * size.width, y: WorldLayout.northWreck.y * size.height)
+                .opacity(Double(portLight))
+                .overlay {
+                    if showWreckNote {
+                        Text("A broken boat. With enough wood,\nit might sail again.")
+                            .font(.pixelify(size: 11, weight: .bold))
+                            .foregroundColor(.white)
+                            .multilineTextAlignment(.center)
+                            .padding(10)
+                            .background(Color.black.opacity(0.85))
+                            .overlay(Rectangle().stroke(Color.white.opacity(0.4), lineWidth: 1))
+                            .position(x: WorldLayout.northWreck.x * size.width - 70,
+                                      y: WorldLayout.northWreck.y * size.height - 50)
+                            .onTapGesture { withAnimation(.easeInOut(duration: 0.2)) { showWreckNote = false } }
+                            .transition(.opacity)
+                    }
+                }
             }
 
             ForestPlaceholderView(stumps: forestStumps, onTap: { tapNorth("forest") })

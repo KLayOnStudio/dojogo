@@ -63,7 +63,10 @@ enum WorldLayout {
         "campaign": northPixel(26, 50),  // right of the snowman (left of it is the shore)
         "forest": northPixel(12, 41),    // at the forest's west edge (where the way up is blocked)
         "105": northPixel(40, 36),       // below the volcano
+        "103": northPixel(43, 43),       // left of the east gate
     ]
+    /// A broken boat off the north-east shore (placeholder): logs will mend it someday.
+    static let northWreck = northPixel(57, 28)
 
     /// Voyage waypoints, in WORLD units: the boat rounds the home island's
     /// north-west shore (bending past `homeSailBend`) to `homeSailTop`, just
@@ -193,6 +196,17 @@ extension Stage {
             mapPosition: WorldLayout.northVolcano,      // on the north rim; drawn as the volcano, not a gate
             candlesRequired: 10,                        // open: 10 bottles
             goals: [.swings(250)]                       // complete: 250 swings
+        ),
+        Stage(
+            id: 103,
+            name: "PLAZA",
+            subtitle: "Stone and silence",
+            description: "Quick cues on the old stones. Strike clean.",
+            swingsRequired: 300,
+            cueConfig: CueConfigValues(interSwingSec: 1.0, useRandomInterval: true, randomRangeMin: 0.8, randomRangeMax: 1.5),
+            mapPosition: WorldLayout.northPixel(52, 40),  // the east side, past the volcano
+            candlesRequired: 12,                        // open: 12 bottles
+            goals: [.swings(300)]                       // complete: 300 swings
         ),
     ]
 }

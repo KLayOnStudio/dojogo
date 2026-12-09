@@ -598,6 +598,42 @@ struct VolcanoPlaceholderView: View {
     }
 }
 
+/// Placeholder broken boat (pixel art): a cracked hull tilted in the water with a snapped
+/// mast. 20×12 pixels at `px` points each. To be replaced by the user's art.
+struct BrokenBoatPlaceholderView: View {
+    var px: CGFloat = 4
+
+    private static let wood = Color(red: 0.55, green: 0.38, blue: 0.22)
+    private static let woodDark = Color(red: 0.36, green: 0.24, blue: 0.14)
+    private static let plank = Color(red: 0.66, green: 0.48, blue: 0.30)
+    private static let water = Color(red: 0.55, green: 0.78, blue: 0.86)
+
+    var body: some View {
+        Canvas { ctx, _ in
+            func cell(_ x: Int, _ y: Int, _ c: Color) {
+                ctx.fill(Path(CGRect(x: CGFloat(x) * px, y: CGFloat(y) * px, width: px, height: px)), with: .color(c))
+            }
+            // Hull, tilted: rows get shorter toward the keel, the right end dips lower
+            for row in 0..<4 {
+                for x in (2 + row)...(17 - row) {
+                    let y = 6 + row + (x > 12 ? 1 : 0)
+                    cell(x, y, row == 0 ? Self.plank : (row == 3 ? Self.woodDark : Self.wood))
+                }
+            }
+            // The crack: a gap in the hull
+            for y in 6...9 { cell(11, y + 1, Self.woodDark.opacity(0.0)) }
+            cell(11, 7, Color.black.opacity(0.6)); cell(11, 8, Color.black.opacity(0.6))
+            // Snapped mast, leaning
+            for k in 0..<4 { cell(8 - k / 2, 5 - k, Self.woodDark) }
+            // Loose plank floating
+            cell(15, 11, Self.plank); cell(16, 11, Self.plank)
+            // Water lapping at the hull
+            for x in stride(from: 1, to: 19, by: 3) { cell(x, 10, Self.water.opacity(0.7)) }
+        }
+        .frame(width: 20 * px, height: 12 * px)
+    }
+}
+
 /// Placeholder rock pile (pixel boulders) that closes the south shore east of SHORE.
 struct RockPilePlaceholderView: View {
     var px: CGFloat = 4
@@ -643,8 +679,8 @@ struct ForestPinesView: View {
         Canvas { ctx, _ in
             let p = px
             // The leftmost `stumps` trees are cut: just a stump with a pale cut top
-            // A path up the middle: the bottom-middle tree first, then the top-middle one
-            let cut = Set([15, 11].prefix(stumps))
+            // A path toward the volcano: the left-front tree first, then the top-middle one
+            let cut = Set([8, 11].prefix(stumps))
             for (x, base, _) in Self.trees where cut.contains(x) {
                 ctx.fill(Path(CGRect(x: CGFloat(x - 1) * p, y: CGFloat(base - 2) * p, width: 3 * p, height: 2 * p)),
                          with: .color(Self.trunk))
