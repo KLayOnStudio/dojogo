@@ -213,6 +213,8 @@ struct ShrineFocusView: View {
             }
             .opacity(canLight ? 1 : 0.4)
 
+            // The first shrine teaches the full message; later shrines only show the
+            // reason briefly after a tap that can't light (players know by then)
             VStack(spacing: 6) {
                 Text(statusLine)
                     .font(.pixelify(size: 13, weight: .bold))
@@ -235,8 +237,12 @@ struct ShrineFocusView: View {
             .multilineTextAlignment(.center)
             .frame(width: 270)
             .scaleEffect(hint != nil ? 1.04 : 1)
+            .opacity(teaches || hint != nil ? 1 : 0)
         }
     }
+
+    /// The first shrine on the island explains itself; later ones don't.
+    private var teaches: Bool { stage.id == Stage.northIslandStages.first?.id }
 
     /// Why this shrine can't be lit yet (or how to light it).
     private var statusLine: String {
