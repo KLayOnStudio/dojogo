@@ -130,7 +130,9 @@ extension Stage {
     /// still dark and the stage before it is completed.
     func canLightCandles(litCandles: [Int: Int], swings: [Int: Int], hotaru: [Int: Int]) -> Bool {
         guard !isLit(litCandles: litCandles) else { return false }
-        guard let prev = previousNorthStage else { return true }
+        // The volcano skips the order (user, 2026-12-09): reaching it through the forest
+        // and its 10 bottles are enough, SHORE needn't be completed
+        guard id != 105, let prev = previousNorthStage else { return true }
         return prev.goalsMet(swings: swings[prev.id] ?? 0, hotaru: hotaru[prev.id] ?? 0)
     }
 
