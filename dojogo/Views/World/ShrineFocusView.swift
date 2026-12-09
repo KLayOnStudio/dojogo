@@ -15,7 +15,8 @@ import SwiftUI
 
 struct ShrineFocusView: View {
     let stage: Stage
-    let canLight: Bool                  // the shrine before this one is lit
+    let canLight: Bool                  // the stage before this one is completed
+    let previousSwings: Int             // swings done at the stage before (for "complete it first")
     let swingsHere: Int
     let hotaruHere: Int                 // hotaru formed at this stage
     let bagPoint: CGPoint               // NIMOTSU in the nav bar: where bottles fly from
@@ -39,12 +40,13 @@ struct ShrineFocusView: View {
     private static let lime = Color(red: 0.85, green: 1.0, blue: 0.25)
     private static let gateSize: CGFloat = 170
 
-    init(stage: Stage, canLight: Bool, initialLit: Int, hotaruHeld: Int,
+    init(stage: Stage, canLight: Bool, previousSwings: Int = 0, initialLit: Int, hotaruHeld: Int,
          swingsHere: Int, hotaruHere: Int, bagPoint: CGPoint, lightRequest: Int,
          onNudgeBag: @escaping () -> Void, lightCandle: @escaping () -> Bool, onHajime: @escaping () -> Void,
          onDismiss: @escaping () -> Void) {
         self.stage = stage
         self.canLight = canLight
+        self.previousSwings = previousSwings
         self.swingsHere = swingsHere
         self.hotaruHere = hotaruHere
         self.bagPoint = bagPoint
@@ -246,13 +248,18 @@ struct ShrineFocusView: View {
 
     /// Why this shrine can't be lit yet (or how to light it).
     private var statusLine: String {
-        if !canLight { return "Light \(previousStageName) first" }
+        if !canLight { return "Complete \(previousStageName) first" }
         if !hasBottle { return "Each candle needs a full bottle of hotaru" }
         return "Tap the candle to light it"
     }
 
     private var statusDetail: String {
-        if !canLight { return "Shrines here are lit in order." }
+        if !canLight {
+            let need = stage.previousNorthStage?.goals.compactMap { goal -> Int? in
+                if case .swings(let n) = goal { return n } else { return nil }
+            }.first
+            return need.map { "\(min(previousSwings, $0)) / \($0) swings there" } ?? "Stages here open in order."
+        }
         if !hasBottle { return "Train at an open stage to fill a bottle." }
         return "Then use a full bottle from NIMOTSU."
     }

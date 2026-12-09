@@ -395,7 +395,8 @@ struct MainMapView: View {
                 if let shrine = shrineFocusStage {
                     ShrineFocusView(
                         stage: shrine,
-                        canLight: shrine.canLightCandles(litCandles: litCandles),
+                        canLight: shrine.canLightCandles(litCandles: litCandles, swings: stageSwings, hotaru: stageHotaru),
+                        previousSwings: shrine.previousNorthStage.map { stageSwings[$0.id] ?? 0 } ?? 0,
                         initialLit: litCandles[shrine.id] ?? 0,
                         hotaruHeld: hotaruHeld,
                         swingsHere: stageSwings[shrine.id] ?? 0,
@@ -1081,7 +1082,8 @@ struct MainMapView: View {
     /// In a dark stage with a full bottle to spend: NIMOTSU glows, and its bottles can light the candle.
     private var candlePromptActive: Bool {
         guard let stage = shrineFocusStage else { return false }
-        return stage.canLightCandles(litCandles: litCandles) && hotaruHeld >= HotaruEconomy.perBottle
+        return stage.canLightCandles(litCandles: litCandles, swings: stageSwings, hotaru: stageHotaru)
+            && hotaruHeld >= HotaruEconomy.perBottle
     }
 
     /// Points the player to NIMOTSU (where the bottles are).
@@ -1380,7 +1382,7 @@ struct MainMapView: View {
                 }.first
                 StageNodeView(stage: stage, swings: swings, isUnlocked: stage.isLit(litCandles: litCandles),
                               litCandles: litCandles[stage.id] ?? 0,
-                              canLight: stage.canLightCandles(litCandles: litCandles),
+                              canLight: stage.canLightCandles(litCandles: litCandles, swings: stageSwings, hotaru: stageHotaru),
                               goalProgress: stage.goalProgress(swings: swings, hotaru: hotaru),
                               progressText: hotaruGoal.map { "\(min(hotaru, $0))/\($0)" },
                               onTap: { tapNorth(String(stage.id)) })
@@ -1598,8 +1600,14 @@ struct CampaignIconView: View {
     let enterFrameIndex: Int
 
     @State private var frameIndex = 0
-    private let frames = (1...5).map { "SakuraCampaign400_\($0)" }
-    private let enterFrames = (1...3).map { "CampaignEnter400_\($0)" }
+    /// Winter (December–February): the snowman, for the Kangeiko campaign in January.
+    /// The rest of the year: the sakura.
+    private static var isWinter: Bool {
+        let month = Calendar.current.component(.month, from: Date())
+        return month == 12 || month <= 2
+    }
+    private let frames = (1...5).map { isWinter ? "SnowmanCampaign400_\($0)" : "SakuraCampaign400_\($0)" }
+    private let enterFrames = (1...3).map { isWinter ? "SnowmanEnter400_\($0)" : "CampaignEnter400_\($0)" }
     private let timer = Timer.publish(every: 0.15, on: .main, in: .common).autoconnect()
 
     var body: some View {

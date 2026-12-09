@@ -34,7 +34,7 @@ enum WorldLayout {
 
     /// The two rocks at the dock (art/dockRocks.png): hanging the shimenawa between
     /// them is what lets you land. Center of the art, in north island coordinates.
-    static let northDockRocks = northPixel(19, 68)          // in the surf off the south-west shore (raised 3 px, 2026-12-08)
+    static let northDockRocks = northPixel(19, 57)          // south-west shore (raised by the rock art's height, 2026-12-08)
     /// Stepping ashore: on the sand above the rocks (north island coordinates, avatar center).
     static let northDockStand = northPixel(25, 62)
     /// Where the avatar walks to after stepping ashore: up on the island, left of SHORE.
@@ -115,11 +115,19 @@ extension Stage {
         (litCandles[id] ?? 0) >= candlesRequired
     }
 
-    /// Candles are lit in order: this shrine is still dark and the one before it is lit.
-    func canLightCandles(litCandles: [Int: Int]) -> Bool {
+    /// The stage before this one on the north island (nil for the first).
+    var previousNorthStage: Stage? {
+        guard let i = Stage.northIslandStages.firstIndex(of: self), i > 0 else { return nil }
+        return Stage.northIslandStages[i - 1]
+    }
+
+    /// North island rule (user, 2026-12-08): a stage OPENS with bottles (its candles, one
+    /// bottle each) and is COMPLETED by its swings. Candles can be lit once this shrine is
+    /// still dark and the stage before it is completed.
+    func canLightCandles(litCandles: [Int: Int], swings: [Int: Int], hotaru: [Int: Int]) -> Bool {
         guard !isLit(litCandles: litCandles) else { return false }
-        guard let i = Stage.northIslandStages.firstIndex(of: self), i > 0 else { return true }
-        return Stage.northIslandStages[i - 1].isLit(litCandles: litCandles)
+        guard let prev = previousNorthStage else { return true }
+        return prev.goalsMet(swings: swings[prev.id] ?? 0, hotaru: hotaru[prev.id] ?? 0)
     }
 
     /// How far along one goal is, from this stage's totals.
@@ -171,19 +179,19 @@ extension Stage {
             swingsRequired: 100,
             cueConfig: CueConfigValues(interSwingSec: 2.0, useRandomInterval: false, randomRangeMin: 2.0, randomRangeMax: 4.0),
             mapPosition: WorldLayout.northPixel(35, 57),  // the green south tip
-            candlesRequired: 1,
-            goals: [.hotaru(5)]                         // 15 clean swings at best
+            candlesRequired: 1,                         // open: 1 bottle
+            goals: [.swings(30)]                        // complete: 30 swings
         ),
         Stage(
             id: 102,
-            name: "GROVE",
-            subtitle: "Among the trees",
-            description: "Shifting rhythm under the pines. Stay ready.",
+            name: "RIDGE",
+            subtitle: "The climb",
+            description: "Up the slope toward the volcano, the rhythm shifts. Stay ready.",
             swingsRequired: 200,
             cueConfig: CueConfigValues(interSwingSec: 1.5, useRandomInterval: true, randomRangeMin: 1.2, randomRangeMax: 2.0),
             mapPosition: WorldLayout.northPixel(17, 33),  // north-west, past the forest
-            candlesRequired: 3,
-            goals: [.hotaru(8), .swings(200)]           // placeholder until the gate is built
+            candlesRequired: 8,                         // open: 8 bottles (user, 2026-12-08)
+            goals: [.swings(200)]                       // complete: 200 swings
         ),
         Stage(
             id: 105,
@@ -193,8 +201,8 @@ extension Stage {
             swingsRequired: 250,
             cueConfig: CueConfigValues(interSwingSec: 1.5, useRandomInterval: true, randomRangeMin: 1.0, randomRangeMax: 2.0),
             mapPosition: WorldLayout.northVolcano,      // on the north rim; drawn as the volcano, not a gate
-            candlesRequired: 3,
-            goals: [.hotaru(9), .swings(250)]           // placeholder
+            candlesRequired: 10,                        // open: 10 bottles
+            goals: [.swings(250)]                       // complete: 250 swings
         ),
         Stage(
             id: 103,
@@ -204,8 +212,8 @@ extension Stage {
             swingsRequired: 300,
             cueConfig: CueConfigValues(interSwingSec: 1.0, useRandomInterval: true, randomRangeMin: 0.8, randomRangeMax: 1.5),
             mapPosition: WorldLayout.northPixel(51, 46),  // east of the island, the last on the way round
-            candlesRequired: 3,
-            goals: [.hotaru(10), .swings(300)]          // placeholder until the gate is built
+            candlesRequired: 12,                        // open: 12 bottles
+            goals: [.swings(300)]                       // complete: 300 swings
         ),
     ]
 }
