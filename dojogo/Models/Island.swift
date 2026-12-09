@@ -34,9 +34,9 @@ enum WorldLayout {
 
     /// The two rocks at the dock (art/dockRocks.png): hanging the shimenawa between
     /// them is what lets you land. Center of the art, in north island coordinates.
-    static let northDockRocks = northPixel(19, 71)          // in the surf off the south-west shore
+    static let northDockRocks = northPixel(19, 68)          // in the surf off the south-west shore (raised 3 px, 2026-12-08)
     /// Stepping ashore: on the sand above the rocks (north island coordinates, avatar center).
-    static let northDockStand = northPixel(21, 65)
+    static let northDockStand = northPixel(25, 62)
     /// Where the avatar walks to after stepping ashore: up on the island, left of SHORE.
     static let northUpStand = northPixel(22, 61)
     /// The dock's stage: the island's first, lit together with the port.

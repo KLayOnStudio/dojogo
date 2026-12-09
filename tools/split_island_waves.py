@@ -7,6 +7,8 @@
 # Re-run after editing the island art (after tools/import_art.swift).
 #
 # Wave pixels: the foam / light-blue colors around the shore, outside the centre pool.
+# Foam touching the land (8 neighbours) stays in the base layer, still, so the moving
+# waves never open a gap at the shoreline.
 import os, json
 from PIL import Image
 
@@ -29,13 +31,23 @@ def write(name, im):
 src = Image.open(SRC).convert('RGBA')
 base, waves = src.copy(), Image.new('RGBA', src.size, (0, 0, 0, 0))
 pb, pw, ps = base.load(), waves.load(), src.load()
-n = 0
+def is_wave(x, y):
+    p = ps[x, y]
+    in_pool = POOL[0] <= x <= POOL[2] and POOL[1] <= y <= POOL[3]
+    return p[3] > 0 and p[:3] in WAVE_COLORS and not in_pool
+
+def is_land(x, y):
+    return 0 <= x < src.width and 0 <= y < src.height and ps[x, y][3] > 0 and not is_wave(x, y)
+
+n = kept = 0
 for y in range(src.height):
     for x in range(src.width):
-        p = ps[x, y]
-        in_pool = POOL[0] <= x <= POOL[2] and POOL[1] <= y <= POOL[3]
-        if p[3] > 0 and p[:3] in WAVE_COLORS and not in_pool:
-            pw[x, y] = p; pb[x, y] = (0, 0, 0, 0); n += 1
+        if not is_wave(x, y):
+            continue
+        if any(is_land(x + dx, y + dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1)):
+            kept += 1          # shore foam: stays still with the island
+            continue
+        pw[x, y] = ps[x, y]; pb[x, y] = (0, 0, 0, 0); n += 1
 write('tsubashimaBase', base)
 write('tsubashimaWaves', waves)
-print(f'{n} wave pixels split out → tsubashimaBase + tsubashimaWaves')
+print(f'{n} moving wave pixels, {kept} shore foam pixels kept still → tsubashimaBase + tsubashimaWaves')

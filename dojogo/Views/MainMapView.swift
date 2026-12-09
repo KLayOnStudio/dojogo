@@ -152,8 +152,7 @@ struct MainMapView: View {
                             .interpolation(.none)
                             .resizable()
                             .scaledToFill()
-                            .offset(x: (sin(t * 1.3)).rounded() * artPx,
-                                    y: (sin(t * 0.9 + 1)).rounded() * artPx * 0.5)
+                            .offset(x: (sin(t * 1.3)).rounded() * artPx)
                             .opacity(0.7 + 0.3 * sin(t * 2.1))
                     }
                 }
