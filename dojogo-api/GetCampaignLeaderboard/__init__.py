@@ -47,6 +47,21 @@ def streak_double_score(day_swings):
     return score
 
 
+def current_streak(session_dates, as_of):
+    """Days in a row up to `as_of` (or the day before it: today's session may not be in yet).
+    0 if the last day trained is earlier than that."""
+    days = sorted(set(d for d in session_dates if d <= as_of))
+    if not days or (as_of - days[-1]).days > 1:
+        return 0
+    streak = 1
+    for i in range(len(days) - 1, 0, -1):
+        if (days[i] - days[i - 1]).days == 1:
+            streak += 1
+        else:
+            break
+    return streak
+
+
 def mask_nickname(nickname):
     """Show first and last letter, mask the rest: 'Klayon' → 'K****n'."""
     if not nickname:
@@ -125,7 +140,7 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
             fetch=True
         )
 
-        def format_participant(p, rank=None, total_swings=0, max_streak=0, score=0):
+        def format_participant(p, rank=None, total_swings=0, max_streak=0, score=0, cur_streak=0):
             uid = p['user_id']
             is_own = uid == user_id
             is_public = bool(p.get('is_public', True))
@@ -138,6 +153,7 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
                 "kendoRank": p['kendo_rank'],
                 "totalSwings": total_swings,
                 "maxStreak": max_streak,
+                "currentStreak": cur_streak,
                 "score": score,
                 "isMe": is_own,
                 "isFriend": uid in friend_ids,
@@ -183,16 +199,18 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
                         score = streak_double_score(day_swings_map[uid])
                     else:
                         score = total_swings + (max_streak * 50)   # earlier campaigns' rule
-                    scored.append((p, total_swings, max_streak, score))
+                    cur = current_streak(dates_map[uid], min(today, end))
+                    scored.append((p, total_swings, max_streak, score, cur))
 
                 # Sort by score desc, then swings desc
                 scored.sort(key=lambda x: (x[3], x[1]), reverse=True)
 
-                for i, (p, total_swings, max_streak, score) in enumerate(scored):
+                for i, (p, total_swings, max_streak, score, cur) in enumerate(scored):
                     entries.append(format_participant(p, rank=i + 1,
                                                      total_swings=total_swings,
                                                      max_streak=max_streak,
-                                                     score=score))
+                                                     score=score,
+                                                     cur_streak=cur))
             else:
                 # Campaign not started yet — return participants without scores (rank=None)
                 for p in participants:

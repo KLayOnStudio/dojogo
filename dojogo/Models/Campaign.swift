@@ -11,6 +11,12 @@ struct Campaign: Codable, Identifiable {
     let startDate: Date
     let endDate: Date
     let isActive: Bool
+
+    /// Campaigns from 2027 on (Kangeiko) score "3 days in a row = swings count double"
+    /// (GetCampaignLeaderboard's STREAK_DOUBLE_FROM); earlier ones Swings + Max Streak × 50.
+    var usesStreakDouble: Bool {
+        startDate >= DateComponents(calendar: Calendar(identifier: .gregorian), year: 2027, month: 1, day: 1).date!
+    }
 }
 
 struct CampaignLeaderboardEntry: Codable, Identifiable {
@@ -21,6 +27,8 @@ struct CampaignLeaderboardEntry: Codable, Identifiable {
     let kendoRank: String?
     let totalSwings: Int
     let maxStreak: Int
+    /// Days in a row right now (newer backends; nil from older ones).
+    let currentStreak: Int?
     let score: Int
     let isMe: Bool
     let isFriend: Bool

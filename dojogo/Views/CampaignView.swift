@@ -384,6 +384,31 @@ struct CampaignView: View {
         }
     }
 
+    /// Streak-double campaigns: the current streak, with ×2 while on double.
+    /// Earlier campaigns: the best streak.
+    @ViewBuilder
+    private func streakCell(_ entry: CampaignLeaderboardEntry) -> some View {
+        if campaign?.usesStreakDouble == true {
+            let cur = entry.currentStreak ?? 0
+            HStack(spacing: 3) {
+                Text("\(cur)d")
+                    .font(.pixelifySmall)
+                    .foregroundColor(.orange.opacity(cur > 0 ? 0.9 : 0.4))
+                if cur >= 3 {
+                    Text("×2")
+                        .font(.pixelify(size: 8, weight: .bold))
+                        .foregroundColor(.black)
+                        .padding(.horizontal, 2)
+                        .background(Color.orange)
+                }
+            }
+        } else {
+            Text("\(entry.maxStreak)d")
+                .font(.pixelifySmall)
+                .foregroundColor(.orange.opacity(0.9))
+        }
+    }
+
     // MARK: - Active leaderboard row (with scores)
 
     private func activeLeaderboardRow(entry: CampaignLeaderboardEntry) -> some View {
@@ -411,9 +436,7 @@ struct CampaignView: View {
                 .foregroundColor(.white.opacity(0.8))
                 .frame(width: 58, alignment: .trailing)
 
-            Text("\(entry.maxStreak)d")
-                .font(.pixelifySmall)
-                .foregroundColor(.orange.opacity(0.9))
+            streakCell(entry)
                 .frame(width: 52, alignment: .trailing)
 
             Text("\(entry.score)")
@@ -606,6 +629,9 @@ private struct CampaignRulesSheet: View {
                                 .foregroundColor(.white)
                                 .lineSpacing(4)
 
+                            if campaign?.usesStreakDouble == true {
+                                streakDoubleRules
+                            } else {
                             HStack(spacing: 8) {
                                 FormulaBox(label: "SWINGS", color: .green)
                                 Text("+")
@@ -625,6 +651,7 @@ private struct CampaignRulesSheet: View {
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .background(Color.white.opacity(0.05))
                                 .overlay(RoundedRectangle(cornerRadius: 0).stroke(Color.white.opacity(0.1), lineWidth: 1))
+                            }
                         }
 
                         Divider().background(Color.white.opacity(0.15))
@@ -820,6 +847,53 @@ private struct CampaignInviteSheet: View {
             }
             try? await Task.sleep(nanoseconds: 1_500_000_000)
             await MainActor.run { dismiss() }
+        }
+    }
+}
+
+
+// MARK: - Streak-double rules (Kangeiko)
+
+extension CampaignRulesSheet {
+    /// "3 days in a row = swings ×2", with an example week.
+    var streakDoubleRules: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                FormulaBox(label: "3 DAYS IN A ROW", color: .orange)
+                Text("→")
+                    .font(.pixelifyBodyBold)
+                    .foregroundColor(.white)
+                FormulaBox(label: "SWINGS × 2", color: .green)
+            }
+            .padding(.top, 4)
+
+            // Example week: 100 swings a day, a miss on Friday
+            let days: [(String, Int?, Bool)] = [("MON", 100, false), ("TUE", 100, false), ("WED", 200, true),
+                                                ("THU", 200, true), ("FRI", nil, false), ("SAT", 100, false),
+                                                ("SUN", 100, false)]
+            HStack(spacing: 4) {
+                ForEach(Array(days.enumerated()), id: \.offset) { _, d in
+                    VStack(spacing: 3) {
+                        Text(d.0)
+                            .font(.pixelify(size: 8, weight: .bold))
+                            .foregroundColor(.gray)
+                        Text(d.1.map { "\($0)" } ?? "–")
+                            .font(.pixelify(size: 11, weight: .bold))
+                            .foregroundColor(d.2 ? .orange : (d.1 == nil ? .gray : .white))
+                        Text(d.2 ? "×2" : (d.1 == nil ? "miss" : "×1"))
+                            .font(.pixelify(size: 8))
+                            .foregroundColor(d.2 ? .orange : .gray)
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+            }
+            .padding(10)
+            .background(Color.white.opacity(0.05))
+            .overlay(RoundedRectangle(cornerRadius: 0).stroke(Color.white.opacity(0.1), lineWidth: 1))
+
+            Text("100 swings a day: from the 3rd day in a row they count double, until you miss a day. Then start again.")
+                .font(.pixelify(size: 10))
+                .foregroundColor(.gray)
         }
     }
 }
