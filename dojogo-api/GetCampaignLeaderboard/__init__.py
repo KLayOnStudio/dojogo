@@ -26,6 +26,42 @@ def calculate_max_streak(session_dates):
     return max_s
 
 
+# Campaigns starting on or after this date use the streak-double score (Kangeiko, Jan 2027 on).
+STREAK_DOUBLE_FROM = date(2027, 1, 1)
+
+
+def streak_double_score(day_swings):
+    """'Train 3 days in a row and your swings count double.'
+
+    day_swings: {date: swings that day}. Each day's swings count once, or twice from the
+    3rd consecutive day of a streak on, until the streak breaks (a day with no session).
+    Doubles already earned are kept.
+    """
+    score = 0
+    streak = 0
+    prev = None
+    for d in sorted(day_swings):
+        streak = streak + 1 if prev is not None and (d - prev).days == 1 else 1
+        score += day_swings[d] * (2 if streak >= 3 else 1)
+        prev = d
+    return score
+
+
+def current_streak(session_dates, as_of):
+    """Days in a row up to `as_of` (or the day before it: today's session may not be in yet).
+    0 if the last day trained is earlier than that."""
+    days = sorted(set(d for d in session_dates if d <= as_of))
+    if not days or (as_of - days[-1]).days > 1:
+        return 0
+    streak = 1
+    for i in range(len(days) - 1, 0, -1):
+        if (days[i] - days[i - 1]).days == 1:
+            streak += 1
+        else:
+            break
+    return streak
+
+
 def mask_nickname(nickname):
     """Show first and last letter, mask the rest: 'Klayon' → 'K****n'."""
     if not nickname:
@@ -104,7 +140,7 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
             fetch=True
         )
 
-        def format_participant(p, rank=None, total_swings=0, max_streak=0, score=0):
+        def format_participant(p, rank=None, total_swings=0, max_streak=0, score=0, cur_streak=0):
             uid = p['user_id']
             is_own = uid == user_id
             is_public = bool(p.get('is_public', True))
@@ -117,6 +153,7 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
                 "kendoRank": p['kendo_rank'],
                 "totalSwings": total_swings,
                 "maxStreak": max_streak,
+                "currentStreak": cur_streak,
                 "score": score,
                 "isMe": is_own,
                 "isFriend": uid in friend_ids,
@@ -146,27 +183,34 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
                 from collections import defaultdict
                 swings_map = defaultdict(int)
                 dates_map = defaultdict(list)
+                day_swings_map = defaultdict(lambda: defaultdict(int))   # uid → {date: swings}
                 for s in sessions:
                     uid = s['user_id']
                     swings_map[uid] += int(s['swing_count'] or 0)
                     dates_map[uid].append(s['session_date'])
+                    day_swings_map[uid][s['session_date']] += int(s['swing_count'] or 0)
 
                 scored = []
                 for p in participants:
                     uid = p['user_id']
                     total_swings = swings_map[uid]
                     max_streak = calculate_max_streak(dates_map[uid])
-                    score = total_swings + (max_streak * 50)
-                    scored.append((p, total_swings, max_streak, score))
+                    if start >= STREAK_DOUBLE_FROM:
+                        score = streak_double_score(day_swings_map[uid])
+                    else:
+                        score = total_swings + (max_streak * 50)   # earlier campaigns' rule
+                    cur = current_streak(dates_map[uid], min(today, end))
+                    scored.append((p, total_swings, max_streak, score, cur))
 
                 # Sort by score desc, then swings desc
                 scored.sort(key=lambda x: (x[3], x[1]), reverse=True)
 
-                for i, (p, total_swings, max_streak, score) in enumerate(scored):
+                for i, (p, total_swings, max_streak, score, cur) in enumerate(scored):
                     entries.append(format_participant(p, rank=i + 1,
                                                      total_swings=total_swings,
                                                      max_streak=max_streak,
-                                                     score=score))
+                                                     score=score,
+                                                     cur_streak=cur))
             else:
                 # Campaign not started yet — return participants without scores (rank=None)
                 for p in participants:
