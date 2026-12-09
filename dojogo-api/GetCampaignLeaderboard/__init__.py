@@ -26,6 +26,27 @@ def calculate_max_streak(session_dates):
     return max_s
 
 
+# Campaigns starting on or after this date use the streak-double score (Kangeiko, Jan 2027 on).
+STREAK_DOUBLE_FROM = date(2027, 1, 1)
+
+
+def streak_double_score(day_swings):
+    """'Train 3 days in a row and your swings count double.'
+
+    day_swings: {date: swings that day}. Each day's swings count once, or twice from the
+    3rd consecutive day of a streak on, until the streak breaks (a day with no session).
+    Doubles already earned are kept.
+    """
+    score = 0
+    streak = 0
+    prev = None
+    for d in sorted(day_swings):
+        streak = streak + 1 if prev is not None and (d - prev).days == 1 else 1
+        score += day_swings[d] * (2 if streak >= 3 else 1)
+        prev = d
+    return score
+
+
 def mask_nickname(nickname):
     """Show first and last letter, mask the rest: 'Klayon' → 'K****n'."""
     if not nickname:
@@ -146,17 +167,22 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
                 from collections import defaultdict
                 swings_map = defaultdict(int)
                 dates_map = defaultdict(list)
+                day_swings_map = defaultdict(lambda: defaultdict(int))   # uid → {date: swings}
                 for s in sessions:
                     uid = s['user_id']
                     swings_map[uid] += int(s['swing_count'] or 0)
                     dates_map[uid].append(s['session_date'])
+                    day_swings_map[uid][s['session_date']] += int(s['swing_count'] or 0)
 
                 scored = []
                 for p in participants:
                     uid = p['user_id']
                     total_swings = swings_map[uid]
                     max_streak = calculate_max_streak(dates_map[uid])
-                    score = total_swings + (max_streak * 50)
+                    if start >= STREAK_DOUBLE_FROM:
+                        score = streak_double_score(day_swings_map[uid])
+                    else:
+                        score = total_swings + (max_streak * 50)   # earlier campaigns' rule
                     scored.append((p, total_swings, max_streak, score))
 
                 # Sort by score desc, then swings desc
