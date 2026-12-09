@@ -36,6 +36,7 @@ struct ShrineFocusView: View {
     @State private var scrollOpen: CGFloat = 0   // 0 rolled → 1 unrolled
 
     private static let amber = Color(red: 1.0, green: 0.72, blue: 0.38)
+    private static let lime = Color(red: 0.85, green: 1.0, blue: 0.25)
     private static let gateSize: CGFloat = 170
 
     init(stage: Stage, canLight: Bool, initialLit: Int, hotaruHeld: Int,
@@ -189,8 +190,9 @@ struct ShrineFocusView: View {
 
     // MARK: - Price (locked)
 
-    /// Full bottle → candle as icons (the bottle dim when none is held), and one
-    /// line only after a tap that can't light.
+    /// Full bottle → candle as icons (the bottle dim when none is held), and always a
+    /// line saying what's needed: the shrine before this one, or how full the bottle is.
+    /// A tap that can't light brightens it (`hint`).
     private var price: some View {
         VStack(spacing: 12) {
             HStack(spacing: 14) {
@@ -211,12 +213,47 @@ struct ShrineFocusView: View {
             }
             .opacity(canLight ? 1 : 0.4)
 
-            Text(hint ?? " ")
-                .font(.pixelify(size: 12, weight: .regular))
-                .foregroundColor(.white.opacity(0.6))
-                .multilineTextAlignment(.center)
-                .frame(width: 260)
+            VStack(spacing: 6) {
+                Text(statusLine)
+                    .font(.pixelify(size: 13, weight: .bold))
+                    .foregroundColor(.white.opacity(hint != nil ? 1 : 0.8))
+                if canLight && !hasBottle {
+                    HStack(spacing: 6) {
+                        Image("hotaruSprite")
+                            .interpolation(.none)
+                            .resizable()
+                            .frame(width: 64.0 / 3, height: 64.0 / 3)
+                        Text("\(hotaru % HotaruEconomy.perBottle) / \(HotaruEconomy.perBottle)")
+                            .font(.pixelify(size: 14, weight: .bold))
+                            .foregroundColor(Self.lime)
+                    }
+                }
+                Text(statusDetail)
+                    .font(.pixelify(size: 11, weight: .regular))
+                    .foregroundColor(.white.opacity(hint != nil ? 0.85 : 0.55))
+            }
+            .multilineTextAlignment(.center)
+            .frame(width: 270)
+            .scaleEffect(hint != nil ? 1.04 : 1)
         }
+    }
+
+    /// Why this shrine can't be lit yet (or how to light it).
+    private var statusLine: String {
+        if !canLight { return "Light \(previousStageName) first" }
+        if !hasBottle { return "Each candle needs a full bottle of hotaru" }
+        return "Tap the candle to light it"
+    }
+
+    private var statusDetail: String {
+        if !canLight { return "Shrines here are lit in order." }
+        if !hasBottle { return "Train at an open stage to fill a bottle." }
+        return "Then use a full bottle from NIMOTSU."
+    }
+
+    private var previousStageName: String {
+        guard let i = Stage.northIslandStages.firstIndex(of: stage), i > 0 else { return "the shrine before this one" }
+        return Stage.northIslandStages[i - 1].name
     }
 
     // MARK: - Lighting
@@ -235,8 +272,9 @@ struct ShrineFocusView: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
             withAnimation(.spring(response: 0.25, dampingFraction: 0.5)) { shake = 0 }
         }
-        withAnimation(.easeOut(duration: 0.3)) {
-            hint = canLight ? "Train to fill a bottle of hotaru." : "Light the shrine before this one first."
+        withAnimation(.easeOut(duration: 0.3)) { hint = statusLine }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+            withAnimation(.easeOut(duration: 0.5)) { hint = nil }
         }
     }
 
