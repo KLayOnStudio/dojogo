@@ -594,7 +594,6 @@ struct VolcanoPlaceholderView: View {
             }
             .frame(width: 18 * px, height: 14 * px)
         }
-        .allowsHitTesting(false)
     }
 }
 

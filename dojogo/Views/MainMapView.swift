@@ -1411,6 +1411,7 @@ struct MainMapView: View {
             // The volcano on the north rim: a stage (placeholder art)
             Button(action: { tapNorth("105") }) {
                 VolcanoPlaceholderView(px: 5)
+                    .contentShape(Rectangle())   // the whole volcano is tappable
             }
             .buttonStyle(.plain)
             .position(x: WorldLayout.northVolcano.x * size.width, y: WorldLayout.northVolcano.y * size.height)
