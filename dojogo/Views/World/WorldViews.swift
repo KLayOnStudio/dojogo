@@ -526,7 +526,7 @@ struct MistBarrierView: View {
 /// The forest on the north island: the log stage (Stage.forest). Pixel pines drawn in
 /// code until real art exists. Tap once to walk there, again to open its intro.
 struct ForestPlaceholderView: View {
-    /// Trees on the left cut down to stumps (one per 3 logs cut, up to 3): the way north opens.
+    /// Trees cut to stumps for a path up the middle (0, 1 at half the goal, 2 when the way opens).
     var stumps = 0
     let onTap: () -> Void
 
@@ -630,7 +630,7 @@ struct RockPilePlaceholderView: View {
 /// A cluster of pixel pines on a 23×23 pixel grid, `px` points per pixel.
 struct ForestPinesView: View {
     let px: CGFloat
-    /// How many trees, leftmost first, are cut down to stumps.
+    /// How many trees are cut to stumps: the bottom-middle one, then the top-middle one.
     var stumps = 0
 
     private static let dark = Color(red: 0.12, green: 0.33, blue: 0.22)
@@ -643,7 +643,8 @@ struct ForestPinesView: View {
         Canvas { ctx, _ in
             let p = px
             // The leftmost `stumps` trees are cut: just a stump with a pale cut top
-            let cut = Set(Self.trees.sorted { $0.0 < $1.0 }.prefix(stumps).map(\.0))
+            // A path up the middle: the bottom-middle tree first, then the top-middle one
+            let cut = Set([15, 11].prefix(stumps))
             for (x, base, _) in Self.trees where cut.contains(x) {
                 ctx.fill(Path(CGRect(x: CGFloat(x - 1) * p, y: CGFloat(base - 2) * p, width: 3 * p, height: 2 * p)),
                          with: .color(Self.trunk))

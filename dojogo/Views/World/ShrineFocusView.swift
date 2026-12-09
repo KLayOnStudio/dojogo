@@ -19,6 +19,7 @@ struct ShrineFocusView: View {
     let previousSwings: Int             // swings done at the stage before (for "complete it first")
     let swingsHere: Int
     let hotaruHere: Int                 // hotaru formed at this stage
+    var logsCut = 0                     // forest: logs ever cut (its goal: clear the way)
     let bagPoint: CGPoint               // NIMOTSU in the nav bar: where bottles fly from
     let lightRequest: Int               // bumped when a bottle is confirmed in NIMOTSU
     let onNudgeBag: () -> Void
@@ -41,7 +42,7 @@ struct ShrineFocusView: View {
     private static let gateSize: CGFloat = 170
 
     init(stage: Stage, canLight: Bool, previousSwings: Int = 0, initialLit: Int, hotaruHeld: Int,
-         swingsHere: Int, hotaruHere: Int, bagPoint: CGPoint, lightRequest: Int,
+         swingsHere: Int, hotaruHere: Int, logsCut: Int = 0, bagPoint: CGPoint, lightRequest: Int,
          onNudgeBag: @escaping () -> Void, lightCandle: @escaping () -> Bool, onHajime: @escaping () -> Void,
          onDismiss: @escaping () -> Void) {
         self.stage = stage
@@ -49,6 +50,7 @@ struct ShrineFocusView: View {
         self.previousSwings = previousSwings
         self.swingsHere = swingsHere
         self.hotaruHere = hotaruHere
+        self.logsCut = logsCut
         self.bagPoint = bagPoint
         self.lightRequest = lightRequest
         self.onNudgeBag = onNudgeBag
@@ -133,7 +135,7 @@ struct ShrineFocusView: View {
                     price
                         .position(layout.footer)
                 } else if gateLight >= 1 {
-                    StageScroll(stage: stage, swings: swingsHere, hotaru: hotaruHere,
+                    StageScroll(stage: stage, swings: swingsHere, hotaru: hotaruHere, logsCut: logsCut,
                                 open: scrollOpen, onHajime: onHajime)
                         .onTapGesture {
                             guard scrollOpen == 0 else { return }
@@ -364,6 +366,7 @@ private struct StageScroll: View {
     let stage: Stage
     let swings: Int
     let hotaru: Int
+    var logsCut = 0
     let open: CGFloat
     let onHajime: () -> Void
 
@@ -428,6 +431,17 @@ private struct StageScroll: View {
             }
             .font(.pixelify(size: 11, weight: .regular))
             .opacity(0.85)
+
+            if stage.id == Stage.forest.id {
+                // The forest's goal: cut enough logs to clear a path up to the volcano
+                HStack(spacing: 6) {
+                    Text("Clear a path")
+                    Text("\(min(logsCut, WorldLayout.northPathCost)) / \(WorldLayout.northPathCost) logs")
+                        .font(.pixelify(size: 12, weight: .bold))
+                        .foregroundColor(logsCut >= WorldLayout.northPathCost ? Color(red: 0.25, green: 0.5, blue: 0.1) : Self.ink)
+                }
+                .font(.pixelify(size: 12, weight: .regular))
+            }
 
             VStack(spacing: 4) {
                 ForEach(Array(stage.goals.enumerated()), id: \.offset) { _, goal in

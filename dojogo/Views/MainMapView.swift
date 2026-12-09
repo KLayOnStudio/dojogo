@@ -152,7 +152,7 @@ struct MainMapView: View {
                             .interpolation(.none)
                             .resizable()
                             .scaledToFill()
-                            .offset(x: (sin(t * 1.3)).rounded() * artPx)
+                            .offset(y: (sin(t * 1.3)).rounded() * artPx)   // up and down, never sideways
                             .opacity(0.7 + 0.3 * sin(t * 2.1))
                     }
                 }
@@ -401,6 +401,7 @@ struct MainMapView: View {
                         hotaruHeld: hotaruHeld,
                         swingsHere: stageSwings[shrine.id] ?? 0,
                         hotaruHere: stageHotaru[shrine.id] ?? 0,
+                        logsCut: LocalStorageService.shared.getLogsCut(for: hotaruUserId),
                         bagPoint: CGPoint(x: geometry.size.width / (authViewModel.isGuest ? 1 : 5) / 2,
                                           y: geometry.size.height - 40),
                         lightRequest: shrineLightRequest,
@@ -864,7 +865,7 @@ struct MainMapView: View {
         pathCleared = store.getLogsCut(for: hotaruUserId) >= WorldLayout.northPathCost
         forestStumps = Self.stumps(forLogsCut: store.getLogsCut(for: hotaruUserId))
         #if DEBUG
-        if ProcessInfo.processInfo.arguments.contains("-clearPath") { pathCleared = true; forestStumps = 3 }   // see the cleared way
+        if ProcessInfo.processInfo.arguments.contains("-clearPath") { pathCleared = true; forestStumps = 2 }   // see the cleared way
         #endif
         camera = .at(currentIsland)
         updateNorthReveals(animated: false)
@@ -1182,9 +1183,11 @@ struct MainMapView: View {
         northAt = key
     }
 
-    /// One tree on the forest's left falls for every 3 logs cut, up to 3 (the left side
-    /// is clear by the time the way north opens at northPathCost).
-    static func stumps(forLogsCut cut: Int) -> Int { min(3, cut / 3) }
+    /// A path through the middle of the forest (user, 2026-12-09): the bottom-middle tree
+    /// falls at half the goal, the top-middle one when the way opens. Not the whole forest.
+    static func stumps(forLogsCut cut: Int) -> Int {
+        cut >= WorldLayout.northPathCost ? 2 : (cut >= WorldLayout.northPathCost / 2 ? 1 : 0)
+    }
 
     /// After a forest session: trees fall to stumps as logs are cut; at northPathCost the
     /// way north is open.
@@ -1637,10 +1640,14 @@ struct CampaignIconView: View {
         default: return 4
         }
     }
-    private let frames = (1...5).map {
-        guard isWinter else { return "SakuraCampaign400_\($0)" }
-        return snowStage < 4 ? "SnowGrow\(snowStage)_\($0)" : "SnowmanCampaign400_\($0)"
+    /// The icon's idle frames for today (also shown on the campaign page, so they match).
+    static var idleFrames: [String] {
+        (1...5).map {
+            guard isWinter else { return "SakuraCampaign400_\($0)" }
+            return snowStage < 4 ? "SnowGrow\(snowStage)_\($0)" : "SnowmanCampaign400_\($0)"
+        }
     }
+    private let frames = CampaignIconView.idleFrames
     private let enterFrames = (1...3).map {
         guard isWinter else { return "CampaignEnter400_\($0)" }
         return snowStage < 4 ? "SnowGrow\(snowStage)_\($0)" : "SnowmanEnter400_\($0)"

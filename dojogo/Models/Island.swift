@@ -34,9 +34,9 @@ enum WorldLayout {
 
     /// The two rocks at the dock (art/dockRocks.png): hanging the shimenawa between
     /// them is what lets you land. Center of the art, in north island coordinates.
-    static let northDockRocks = northPixel(19, 57)          // south-west shore (raised by the rock art's height, 2026-12-08)
+    static let northDockRocks = northPixel(19, 71)          // in the surf off the south-west shore
     /// Stepping ashore: on the sand above the rocks (north island coordinates, avatar center).
-    static let northDockStand = northPixel(25, 62)
+    static let northDockStand = northPixel(21, 65)
     /// Where the avatar walks to after stepping ashore: up on the island, left of SHORE.
     static let northUpStand = northPixel(22, 61)
     /// The dock's stage: the island's first, lit together with the port.
@@ -50,9 +50,9 @@ enum WorldLayout {
     /// Stages: SHORE → VOLCANO (RIDGE and the east gate were removed).
     static let northForest = northPixel(24, 37)             // right below the volcano (left of the pool): blocks the way up
     /// The campaign (the snowman in winter) on the middle-west, reachable from SHORE.
-    static let northCampaign = northPixel(19, 49)
+    static let northCampaign = northPixel(16, 49)
     static let northVolcano = northPixel(35, 26)
-    static let northRockPile = northPixel(47, 60)           // east of SHORE: closes the south shore
+    static let northRockPile = northPixel(47, 51)           // east of SHORE: closes the south shore (raised by its height, 2026-12-09)
     /// Logs cut in the forest (in total, not spent) that clear the path north.
     static let northPathCost = 10
 
@@ -60,7 +60,7 @@ enum WorldLayout {
     /// again to enter). Keys: stage ids as strings, and "forest".
     static let northStands: [String: CGPoint] = [
         "101": northPixel(22, 61),       // left of SHORE (also where the walk up from the dock ends)
-        "campaign": northPixel(10, 53),  // beside the snowman
+        "campaign": northPixel(26, 50),  // right of the snowman (left of it is the shore)
         "forest": northPixel(12, 41),    // at the forest's west edge (where the way up is blocked)
         "105": northPixel(40, 36),       // below the volcano
     ]
