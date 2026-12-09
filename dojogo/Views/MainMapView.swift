@@ -34,7 +34,7 @@ struct MainMapView: View {
     /// The avatar on the north island (north island coordinates): steps ashore at the
     /// dock, then walks up the island to the SHORE gate.
     @State private var northAvatar: CGPoint = WorldLayout.northUpStand
-    /// North island: places REVEALED by clearing stages ("102", "103", "forest") show in
+    /// North island: places REVEALED once landed ("105", "forest", "campaign") show in
     /// the half-dark; the newest fade in with `newShownAmount`.
     @State private var northShown: [String] = []
     @State private var newShown: [String] = []
@@ -873,8 +873,7 @@ struct MainMapView: View {
 
     // MARK: - North island: areas revealed by clearing stages
 
-    /// SHORE cleared → the north-west gate (102) and the forest light up;
-    /// the north-west gate cleared → the east gate (103).
+    /// Every place shows once landed (the volcano, the forest, the campaign).
     private func northRevealed() -> [String] {
         func cleared(_ id: Int) -> Bool {
             guard let stage = Stage.northIslandStages.first(where: { $0.id == id }) else { return false }
@@ -883,17 +882,18 @@ struct MainMapView: View {
         guard landedIslands.contains(Island.north.rawValue) else { return [] }
         #if DEBUG
         // -revealNorth: show every gate and the forest (for checking the layout)
-        if ProcessInfo.processInfo.arguments.contains("-revealNorth") { return ["102", "forest", "103"] }
+        if ProcessInfo.processInfo.arguments.contains("-revealNorth") { return ["105", "forest", "campaign"] }
         #endif
         // Every place on the island shows once landed (dim until open); the way to the
         // east side is the bridge, not clearing stages
         _ = cleared
-        return ["102", "105", "forest", "103"]
+        return ["105", "forest", "campaign"]
     }
 
     /// North island coordinates of a revealed area.
     private func northSpot(_ key: String) -> CGPoint {
         if key == "forest" { return WorldLayout.northForest }
+        if key == "campaign" { return WorldLayout.northCampaign }
         return Stage.northIslandStages.first { String($0.id) == key }?.mapPosition ?? WorldLayout.northPortLight
     }
 
@@ -934,7 +934,7 @@ struct MainMapView: View {
         // The forest needs no candles: open as soon as it's visible
         return Stage.northIslandStages
             .filter { visible.contains(String($0.id)) && $0.isLit(litCandles: litCandles) }
-            .map { String($0.id) } + (visible.contains("forest") ? ["forest"] : [])
+            .map { String($0.id) } + visible.filter { $0 == "forest" || $0 == "campaign" }   // always open
     }
 
     /// Light up newly opened stages: the light grows in (merging with any lit area
@@ -1153,7 +1153,7 @@ struct MainMapView: View {
     /// logs are still needed.
     private func tapNorth(_ key: String) {
         showBoatBubble = false
-        let pastForest = ["102", "105", "103"].contains(key)
+        let pastForest = key == "105"   // the volcano: up past the forest
         if pastForest && !pathCleared {
             walkNorth(to: WorldLayout.northStands["forest"] ?? northAvatar, at: "forest")
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) {
@@ -1163,6 +1163,11 @@ struct MainMapView: View {
             return
         }
         if northAt == key {
+            if key == "campaign" {
+                guard !authViewModel.isGuest else { return }
+                showCampaign = true
+                return
+            }
             let stage = key == "forest" ? Stage.forest : Stage.northIslandStages.first { String($0.id) == key }
             if let stage { withAnimation(.easeInOut(duration: 0.2)) { shrineFocusStage = stage } }
             return
@@ -1408,6 +1413,17 @@ struct MainMapView: View {
             .opacity(northVisibility("105"))
             .allowsHitTesting(northVisibility("105") > 0)
 
+            // The campaign on the middle-west (the snowman in winter), reachable from SHORE
+            if !authViewModel.isGuest {
+                Button(action: { tapNorth("campaign") }) {
+                    CampaignIconView(isPlayingEnterAnim: false, enterFrameIndex: 0, size: 72)
+                }
+                .buttonStyle(.plain)
+                .position(x: WorldLayout.northCampaign.x * size.width, y: WorldLayout.northCampaign.y * size.height)
+                .opacity(northVisibility("campaign"))
+                .allowsHitTesting(northVisibility("campaign") > 0)
+            }
+
             ForestPlaceholderView(stumps: forestStumps, onTap: { tapNorth("forest") })
             .position(x: WorldLayout.northForest.x * size.width, y: WorldLayout.northForest.y * size.height)
             .opacity(northVisibility("forest"))
@@ -1598,6 +1614,7 @@ struct MainMapView: View {
 struct CampaignIconView: View {
     let isPlayingEnterAnim: Bool
     let enterFrameIndex: Int
+    var size: CGFloat = 100
 
     @State private var frameIndex = 0
     /// Winter (December–February): the snowman, for the Kangeiko campaign in January.
@@ -1606,8 +1623,28 @@ struct CampaignIconView: View {
         let month = Calendar.current.component(.month, from: Date())
         return month == 12 || month <= 2
     }
-    private let frames = (1...5).map { isWinter ? "SnowmanCampaign400_\($0)" : "SakuraCampaign400_\($0)" }
-    private let enterFrames = (1...3).map { isWinter ? "SnowmanEnter400_\($0)" : "CampaignEnter400_\($0)" }
+    /// Before the winter campaign starts, snow builds up toward the snowman: a dusting,
+    /// a mound, a ball, body + head, then the full snowman on the start day.
+    static let winterCampaignStart = DateComponents(calendar: .current, year: 2027, month: 1, day: 5).date!
+    static var snowStage: Int {
+        let days = Calendar.current.dateComponents([.day], from: Calendar.current.startOfDay(for: Date()),
+                                                   to: winterCampaignStart).day ?? 0
+        switch days {
+        case 12...: return 0
+        case 8..<12: return 1
+        case 4..<8: return 2
+        case 1..<4: return 3
+        default: return 4
+        }
+    }
+    private let frames = (1...5).map {
+        guard isWinter else { return "SakuraCampaign400_\($0)" }
+        return snowStage < 4 ? "SnowGrow\(snowStage)_\($0)" : "SnowmanCampaign400_\($0)"
+    }
+    private let enterFrames = (1...3).map {
+        guard isWinter else { return "CampaignEnter400_\($0)" }
+        return snowStage < 4 ? "SnowGrow\(snowStage)_\($0)" : "SnowmanEnter400_\($0)"
+    }
     private let timer = Timer.publish(every: 0.15, on: .main, in: .common).autoconnect()
 
     var body: some View {
@@ -1616,13 +1653,13 @@ struct CampaignIconView: View {
                 .interpolation(.none)
                 .resizable()
                 .scaledToFit()
-                .frame(width: 100, height: 100)
+                .frame(width: size, height: size)
         } else {
             Image(frames[frameIndex])
                 .interpolation(.none)
                 .resizable()
                 .scaledToFit()
-                .frame(width: 100, height: 100)
+                .frame(width: size, height: size)
                 .onReceive(timer) { _ in
                     frameIndex = (frameIndex + 1) % frames.count
                 }

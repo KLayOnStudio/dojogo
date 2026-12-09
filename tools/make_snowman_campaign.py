@@ -1,7 +1,8 @@
 # Placeholder campaign icon for the winter (Kangeiko) campaign: a snowman with a red
 # tenugui scarf and a shinai, in falling snow. 32×32 pixel art scaled ×4 to 128×128,
 # like the sakura icon. Writes SnowmanCampaign400_1…5 (idle, snow falling) and
-# SnowmanEnter400_1…3 (tap: a hop) to the asset catalog.
+# SnowmanEnter400_1…3 (tap: a hop) to the asset catalog, plus SnowGrow0…3_1…5: the snow
+# building up toward the snowman (dusting, mound, ball, body + head) before the campaign.
 # Usage (repo root): /usr/local/bin/python3 tools/make_snowman_campaign.py
 # To use real art instead: draw art/SnowmanCampaign400_N.png / art/SnowmanEnter400_N.png
 # at 128×128 and run tools/import_art.swift (it overwrites these).
@@ -68,8 +69,34 @@ def write(name, im32):
                           {"idiom": "universal", "scale": "2x"}, {"idiom": "universal", "scale": "3x"}],
                "info": {"author": "xcode", "version": 1}}, open(os.path.join(d, 'Contents.json'), 'w'), indent=2)
 
+def growth(stage):
+    """Snow building up toward the snowman: 0 dusting, 1 small mound, 2 big ball, 3 body + head."""
+    im = Image.new('RGBA', (32, 32), (0, 0, 0, 0)); p = im.load()
+    for x in range(6, 27):
+        for y in range(28, 30): p[x, y] = GROUND
+    def disc(cx, cy, rx, ry):
+        for y in range(32):
+            for x in range(32):
+                dx, dyy = (x + 0.5 - cx) / rx, (y + 0.5 - cy) / ry
+                d = dx * dx + dyy * dyy
+                if d <= 1 and y < 29:
+                    p[x, y] = SHADE if dx + dyy * 0.6 > 0.55 else (DEEP if d > 0.86 and dyy > 0.2 else SNOW)
+    if stage == 0:
+        for x in range(8, 25):
+            for y in range(27, 28): p[x, y] = SNOW
+    elif stage == 1:
+        disc(16, 28, 6, 3.5)
+    elif stage == 2:
+        disc(16, 23, 8.5, 6.5)
+    elif stage == 3:
+        disc(16, 23, 8.5, 6.5); disc(16, 13, 6, 5.5)
+    return im
+
 for i in range(5):
     write(f'SnowmanCampaign400_{i + 1}', snowflakes(snowman(), i))
+for st in range(4):
+    for i in range(5):
+        write(f'SnowGrow{st}_{i + 1}', snowflakes(growth(st), i))
 for i, (dy, sq) in enumerate([(1, 1), (-3, 0), (0, 0)]):
     write(f'SnowmanEnter400_{i + 1}', snowflakes(snowman(dy, sq), i))
-print('wrote SnowmanCampaign400_1-5, SnowmanEnter400_1-3')
+print('wrote SnowmanCampaign400_1-5, SnowmanEnter400_1-3, SnowGrow0-3_1-5')

@@ -44,11 +44,13 @@ enum WorldLayout {
     /// Center of the pool of light the shimenawa opens around the port (north island coordinates).
     static let northPortLight = northPixel(22, 63)
 
-    /// The island's way round (user's design, 2026-12-07): land west; rocks east of SHORE
-    /// close the south shore; the FOREST in the middle-west blocks the way north until
-    /// enough logs are cut there (the path clears); then the north-west gate, the VOLCANO
-    /// (a stage) on the north rim, and round to the east gate.
-    static let northForest = northPixel(22, 46)             // middle-west, across the way north
+    /// The island (user's design, 2026-12-08): land west; rocks east of SHORE close the
+    /// south shore; the campaign snowman in the middle-west; the FOREST right below the
+    /// volcano blocks the way up until enough logs are cut there; then the VOLCANO stage.
+    /// Stages: SHORE → VOLCANO (RIDGE and the east gate were removed).
+    static let northForest = northPixel(24, 37)             // right below the volcano (left of the pool): blocks the way up
+    /// The campaign (the snowman in winter) on the middle-west, reachable from SHORE.
+    static let northCampaign = northPixel(19, 49)
     static let northVolcano = northPixel(35, 26)
     static let northRockPile = northPixel(47, 60)           // east of SHORE: closes the south shore
     /// Logs cut in the forest (in total, not spent) that clear the path north.
@@ -57,11 +59,10 @@ enum WorldLayout {
     /// Where the avatar stands at each north island place (tap once to walk there,
     /// again to enter). Keys: stage ids as strings, and "forest".
     static let northStands: [String: CGPoint] = [
-        "101": northPixel(22, 61),     // left of SHORE (also where the walk up from the dock ends)
-        "forest": northPixel(14, 57),  // at the forest's south edge (where the way is blocked)
-        "102": northPixel(27, 35),     // beside the north-west gate
-        "105": northPixel(40, 36),     // below the volcano
-        "103": northPixel(43, 54),     // below the east gate
+        "101": northPixel(22, 61),       // left of SHORE (also where the walk up from the dock ends)
+        "campaign": northPixel(10, 53),  // beside the snowman
+        "forest": northPixel(12, 41),    // at the forest's west edge (where the way up is blocked)
+        "105": northPixel(40, 36),       // below the volcano
     ]
 
     /// Voyage waypoints, in WORLD units: the boat rounds the home island's
@@ -183,17 +184,6 @@ extension Stage {
             goals: [.swings(30)]                        // complete: 30 swings
         ),
         Stage(
-            id: 102,
-            name: "RIDGE",
-            subtitle: "The climb",
-            description: "Up the slope toward the volcano, the rhythm shifts. Stay ready.",
-            swingsRequired: 200,
-            cueConfig: CueConfigValues(interSwingSec: 1.5, useRandomInterval: true, randomRangeMin: 1.2, randomRangeMax: 2.0),
-            mapPosition: WorldLayout.northPixel(17, 33),  // north-west, past the forest
-            candlesRequired: 8,                         // open: 8 bottles (user, 2026-12-08)
-            goals: [.swings(200)]                       // complete: 200 swings
-        ),
-        Stage(
             id: 105,
             name: "VOLCANO",
             subtitle: "Heat and patience",
@@ -203,17 +193,6 @@ extension Stage {
             mapPosition: WorldLayout.northVolcano,      // on the north rim; drawn as the volcano, not a gate
             candlesRequired: 10,                        // open: 10 bottles
             goals: [.swings(250)]                       // complete: 250 swings
-        ),
-        Stage(
-            id: 103,
-            name: "PLAZA",
-            subtitle: "Stone and silence",
-            description: "Quick cues on the old stones. Strike clean.",
-            swingsRequired: 300,
-            cueConfig: CueConfigValues(interSwingSec: 1.0, useRandomInterval: true, randomRangeMin: 0.8, randomRangeMax: 1.5),
-            mapPosition: WorldLayout.northPixel(51, 46),  // east of the island, the last on the way round
-            candlesRequired: 12,                        // open: 12 bottles
-            goals: [.swings(300)]                       // complete: 300 swings
         ),
     ]
 }
