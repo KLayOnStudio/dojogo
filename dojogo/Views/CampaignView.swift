@@ -635,7 +635,7 @@ struct CampaignView: View {
             let c = Campaign(id: 0, name: "Kangeiko 寒稽古",
                              description: "Happy New Year, kenshis! Kangeiko (寒稽古) is winter training: in the coldest days of the year, we show up and swing anyway. From January 5 to Daikan (大寒) on the 20th, let's start 2027 by training together every day.",
                              rules: "Train 3 days in a row and your swings count double.",
-                             prize: "#1: a KIKENTAI bokken bag, made to carry a tachi and kodachi pair (photos coming soon).\n\nTop 3, and everyone who swings 1,000 times during Kangeiko: a tare for your DojoGo avatar.",
+                             prize: "#1: a KIKENTAI bokken bag, made to carry a tachi and kodachi pair (photos coming soon).\n\nTop 3, and everyone who reaches 2,000 points: a tare for your DojoGo avatar.",
                              prizeUrl: nil, prizeImageUrl: nil,
                              startDate: day(5), endDate: day(20), isActive: true)
             await MainActor.run {

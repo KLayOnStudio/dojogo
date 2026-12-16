@@ -9,7 +9,7 @@
 -- count once, or DOUBLE from the 3rd day in a row until the streak breaks (any session that
 -- day counts as a day trained). Needs the backend change in GetCampaignLeaderboard deployed.
 --
--- Description drafted with the user (2026-12-09); prize: KIKENTAI bokken bag + avatar tare for top 3 and 1,000 swings (2026-12-16; editable later).
+-- Description drafted with the user (2026-12-09); prize: KIKENTAI bokken bag + avatar tare for top 3 and 2,000 points (2026-12-16; editable later).
 
 UPDATE campaigns SET is_active = FALSE WHERE name = 'Sugiyama Suburi Challenge';
 
@@ -20,7 +20,7 @@ VALUES (
     'Train 3 days in a row and your swings count double. Doubles last until you miss a day; then start again. January 5 to January 20.',
     '#1: a KIKENTAI bokken bag, made to carry a tachi and kodachi pair (photos coming soon).
 
-Top 3, and everyone who swings 1,000 times during Kangeiko: a tare for your DojoGo avatar.',
+Top 3, and everyone who reaches 2,000 points: a tare for your DojoGo avatar.',
     NULL,
     '2027-01-05',
     '2027-01-20',
