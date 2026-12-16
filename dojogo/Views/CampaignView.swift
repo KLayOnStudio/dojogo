@@ -137,6 +137,18 @@ struct CampaignView: View {
                                     .padding(.bottom, 20)
                             }
 
+                            // Before it opens: what it is and what you can win, on the page itself
+                            if status == .upcoming {
+                                introSection
+                                    .padding(.horizontal, 20)
+                                    .padding(.bottom, 20)
+                            }
+                            if status != .ended, let prize = campaign?.prize, !prize.isEmpty {
+                                prizeSection(prize)
+                                    .padding(.horizontal, 20)
+                                    .padding(.bottom, 20)
+                            }
+
                             Divider()
                                 .background(Color.white.opacity(0.15))
                                 .padding(.horizontal, 20)
@@ -277,6 +289,73 @@ struct CampaignView: View {
             }
         }
         .padding(.bottom, 24)
+    }
+
+    // MARK: - Intro (upcoming)
+
+    private var introSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("OPENS \(campaignStartLabel.uppercased())")
+                .font(.pixelify(size: 10, weight: .bold))
+                .foregroundColor(.cyan)
+
+            if let text = campaign?.description, !text.isEmpty {
+                Text(text)
+                    .font(.pixelifyBody)
+                    .foregroundColor(.white)
+                    .lineSpacing(4)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            if campaign?.usesStreakDouble == true {
+                HStack(spacing: 8) {
+                    FormulaBox(label: "3 DAYS IN A ROW", color: .orange)
+                    Text("→")
+                        .font(.pixelifyBodyBold)
+                        .foregroundColor(.white)
+                    FormulaBox(label: "SWINGS × 2", color: .green)
+                }
+            }
+
+            Button(action: { showRules = true }) {
+                Text("HOW SCORING WORKS →")
+                    .font(.pixelify(size: 10, weight: .bold))
+                    .foregroundColor(.cyan)
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.white.opacity(0.05))
+        .overlay(RoundedRectangle(cornerRadius: 0).stroke(Color.white.opacity(0.15), lineWidth: 1))
+    }
+
+    // MARK: - Prize
+
+    private func prizeSection(_ prize: String) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("PRIZE")
+                .font(.pixelify(size: 10, weight: .bold))
+                .foregroundColor(.yellow)
+
+            if let urlString = campaign?.prizeImageUrl, let url = URL(string: urlString) {
+                AsyncImage(url: url) { phase in
+                    if case .success(let image) = phase {
+                        image.resizable().scaledToFit().frame(maxWidth: .infinity)
+                    } else {
+                        Rectangle().fill(Color.white.opacity(0.05)).frame(maxWidth: .infinity, minHeight: 100)
+                    }
+                }
+            }
+
+            Text(prize)
+                .font(.pixelifyBody)
+                .foregroundColor(.white)
+                .lineSpacing(4)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay(RoundedRectangle(cornerRadius: 0).stroke(Color.yellow.opacity(0.5), lineWidth: 1))
     }
 
     // MARK: - Join Section
@@ -549,6 +628,24 @@ struct CampaignView: View {
     // MARK: - Actions
 
     private func loadLeaderboard() async {
+        #if DEBUG
+        // -campaignPreview: show an upcoming Kangeiko with no sign-ups, without the server
+        if ProcessInfo.processInfo.arguments.contains("-campaignPreview") {
+            let day = { (d: Int) in DateComponents(calendar: .current, year: 2027, month: 1, day: d).date! }
+            let c = Campaign(id: 0, name: "Kangeiko 寒稽古",
+                             description: "Happy New Year, kenshis! Kangeiko (寒稽古) is winter training: in the coldest days of the year, we show up and swing anyway. From January 5 to Daikan (大寒) on the 20th, let's start 2027 by training together every day.",
+                             rules: "Train 3 days in a row and your swings count double.",
+                             prize: "A KIKENTAI bokken bag for a tachi and kodachi pair.",
+                             prizeUrl: nil, prizeImageUrl: nil,
+                             startDate: day(5), endDate: day(20), isActive: true)
+            await MainActor.run {
+                leaderboardData = CampaignLeaderboardResponse(campaign: c, isParticipant: false,
+                                                              participantCount: 0, entries: [])
+                isLoading = false
+            }
+            return
+        }
+        #endif
         do {
             let data = try await APIService.shared.getCampaignLeaderboard()
             await MainActor.run { leaderboardData = data }

@@ -9,7 +9,7 @@
 -- count once, or DOUBLE from the 3rd day in a row until the streak breaks (any session that
 -- day counts as a day trained). Needs the backend change in GetCampaignLeaderboard deployed.
 --
--- Description drafted with the user (2026-12-09); prize to be announced (can be updated later).
+-- Description drafted with the user (2026-12-09); prize: KIKENTAI bokken bag (2026-12-16; editable later).
 
 UPDATE campaigns SET is_active = FALSE WHERE name = 'Sugiyama Suburi Challenge';
 
@@ -18,7 +18,7 @@ VALUES (
     'Kangeiko 寒稽古',
     'Happy New Year, kenshis! Kangeiko (寒稽古) is winter training: in the coldest days of the year, we show up and swing anyway. From January 5 to Daikan (大寒) on the 20th, let''s start 2027 by training together every day. Three days in a row and your swings count double, so even on the coldest mornings, a few suburi keep your streak alive. Thank you for training with DojoGo this year. Let''s make the next one even stronger.',
     'Train 3 days in a row and your swings count double. Doubles last until you miss a day; then start again. January 5 to January 20.',
-    'Prize in progress — stay tuned!',
+    'A KIKENTAI bokken bag, made to carry a tachi and kodachi pair. Photos coming soon.',
     NULL,
     '2027-01-05',
     '2027-01-20',
