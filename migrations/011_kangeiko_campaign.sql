@@ -18,7 +18,7 @@ VALUES (
     'Kangeiko 寒稽古',
     'Happy New Year, kenshis! Kangeiko (寒稽古) is winter training: in the coldest days of the year, we show up and swing anyway. From January 5 to Daikan (大寒) on the 20th, let''s start 2027 by training together every day. Three days in a row and your swings count double, so even on the coldest mornings, a few suburi keep your streak alive. Thank you for training with DojoGo this year. Let''s make the next one even stronger.',
     'Train 3 days in a row and your swings count double. Doubles last until you miss a day; then start again. January 5 to January 20.',
-    'Top prize: a KIKENTAI bokken bag, made to carry a tachi and kodachi pair (photos coming soon).
+    '#1: a KIKENTAI bokken bag, made to carry a tachi and kodachi pair (photos coming soon).
 
 Top 3, and everyone who swings 1,000 times during Kangeiko: a tare for your DojoGo avatar.',
     NULL,
