@@ -79,6 +79,7 @@ struct MainMapView: View {
     @State private var landedIslands: Set<Int> = []
     @State private var hotaruHeld = 0
     @State private var showItemBag = false
+    @State private var showDevMenu = false   // DEBUG: long-press NIMOTSU
     @State private var showBoatBubble = false
     @State private var stageSwings: [Int: Int] = [:]
     @State private var stageChampions: [Int: StageChampionsEntry] = [:]
@@ -564,10 +565,28 @@ struct MainMapView: View {
                         }
                         .buttonStyle(PixelButtonStyle())
                         #if DEBUG
-                        // Testing only: long-press to reset the voyage (see resetWorldForTesting)
+                        // Testing only: long-press for the DEV menu (debug builds, never in TestFlight/App Store)
                         .simultaneousGesture(LongPressGesture(minimumDuration: 1.5).onEnded { _ in
-                            resetWorldForTesting()
+                            UIImpactFeedbackGenerator(style: .heavy).impactOccurred()
+                            showDevMenu = true
                         })
+                        .confirmationDialog("DEV", isPresented: $showDevMenu, titleVisibility: .visible) {
+                            Button("Start over as a new player", role: .destructive) { resetProgressForTesting() }
+                            Button("Replay the voyage (+2 bottles)") { resetWorldForTesting() }
+                            Button("+1 bottle (6 hotaru)") {
+                                hotaruHeld = LocalStorageService.shared.addHotaru(HotaruEconomy.perBottle, for: hotaruUserId)
+                            }
+                            Button("+5 logs") {
+                                LocalStorageService.shared.addLogs(5, for: hotaruUserId)
+                                loadWorld()
+                            }
+                            Button(SensorMode.sensorAvailable ? "Shinai sensor: ON (turn off)" : "Shinai sensor: OFF (turn on)") {
+                                SensorMode.sensorAvailable.toggle()
+                            }
+                            Button("Cancel", role: .cancel) {}
+                        } message: {
+                            Text("Debug builds only. Progress lives on this phone; a signed-in account gets its island stage swings back from the server.")
+                        }
                         #endif
 
                         if !authViewModel.isGuest {
@@ -961,6 +980,20 @@ struct MainMapView: View {
     /// Testing only (debug builds): back home, the shimenawa back on the boat, the
     /// north island not landed, the kobune dark again, and two full bottles, so the whole voyage
     /// and landing can be replayed.
+    private func resetProgressForTesting() {
+        guard !isSailing else { return }
+        LocalStorageService.shared.resetProgressForTesting(for: hotaruUserId)
+        if let uid = authViewModel.currentUser?.id, uid != hotaruUserId {
+            LocalStorageService.shared.resetProgressForTesting(for: uid)
+        }
+        stageSwings = authViewModel.currentUser.map { LocalStorageService.shared.getStageSwings(for: $0.id) } ?? [:]
+        hotaruHeld = 0
+        showBoatBubble = false
+        loadWorld()
+        avatarPosition = currentStage?.mapPosition ?? avatarPosition
+        UINotificationFeedbackGenerator().notificationOccurred(.warning)
+    }
+
     private func resetWorldForTesting() {
         guard !isSailing else { return }
         LocalStorageService.shared.resetWorldForTesting(for: hotaruUserId)

@@ -11,6 +11,13 @@ enum SensorMode: String, Codable, CaseIterable {
     case phone = "phone"   // Holding phone alone, swinging shinai separately
     case other = "other"   // Something creative
 
+    /// The shinai sensor isn't released: off (greyed out, COMING SOON, Bluetooth never
+    /// started) unless turned on in the dev menu.
+    static var sensorAvailable: Bool {
+        get { UserDefaults.standard.bool(forKey: "dev_sensor_enabled") }
+        set { UserDefaults.standard.set(newValue, forKey: "dev_sensor_enabled") }
+    }
+
     var displayName: String {
         switch self {
         case .mount: return "On Shinai"

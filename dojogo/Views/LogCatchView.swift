@@ -1,11 +1,12 @@
 // LogCatchView.swift
 // DojoGo - After a forest session: catch the logs you cut in your NIMOTSU
 //
-// The logs cut this session fall slowly from the top, one after another, tumbling.
+// The logs cut this session fall from the top, one after another, tumbling.
 // The player slides the NIMOTSU bag along the bottom (drag anywhere) to catch them;
-// arrows show how until the bag first moves. The first two fall straight into the
-// bag's starting spot, so even a player who doesn't move keeps some. Each catch
-// nudges the bag. Missed logs are lost. Calls onDone with the number caught.
+// arrows show how until the bag first moves. The first falls straight into the bag's
+// starting spot and the second needs only a short slide; from the third on, where,
+// how fast and when each falls is random. Each catch nudges the bag. Missed logs are
+// lost. Calls onDone with the number caught.
 
 import SwiftUI
 
@@ -16,6 +17,7 @@ struct LogCatchView: View {
     private struct Falling: Identifiable {
         let id: Int
         let x: CGFloat          // 0…1 across the screen
+        let speed: CGFloat      // screen heights per second
         let start: Date
         var done = false
         var caught = false
@@ -29,9 +31,28 @@ struct LogCatchView: View {
     @State private var nudge = false
     @State private var finished = false
     @State private var began = Date()
+    /// When (seconds after the start), where and how fast each log falls, made on appear.
+    @State private var plan: [(at: Double, x: CGFloat, speed: CGFloat)] = []
 
-    private static let fallSpeed: CGFloat = 0.22     // screen heights per second: slow
+    private static let fallSpeed: CGFloat = 0.22     // screen heights per second: the easy first two
     private static let spawnEvery: Double = 1.3
+
+    /// Log 1 straight into the bag, log 2 a short slide away, then random: anywhere across,
+    /// up to twice as fast, 0.7–1.6 s apart.
+    private static func makePlan(count: Int) -> [(at: Double, x: CGFloat, speed: CGFloat)] {
+        var plan: [(at: Double, x: CGFloat, speed: CGFloat)] = []
+        var at = 0.0
+        for i in 0..<count {
+            switch i {
+            case 0: plan.append((at, 0.5, fallSpeed))
+            case 1: at += spawnEvery
+                    plan.append((at, 0.5 + (Bool.random() ? 0.22 : -0.22), fallSpeed))
+            default: at += i == 2 ? spawnEvery : Double.random(in: 0.7...1.6)
+                    plan.append((at, CGFloat.random(in: 0.1...0.9), CGFloat.random(in: 0.22...0.45)))
+            }
+        }
+        return plan
+    }
     private static let bagSize: CGFloat = 88
     private static let logSize: CGFloat = 48
 
@@ -62,7 +83,7 @@ struct LogCatchView: View {
                     // Falling logs
                     ForEach(logs.filter { !$0.done }) { log in
                         let t = CGFloat(now.timeIntervalSince(log.start))
-                        let y = -Self.logSize + t * Self.fallSpeed * size.height
+                        let y = -Self.logSize + t * log.speed * size.height
                         Image("logSprite")
                             .interpolation(.none)
                             .resizable()
@@ -107,21 +128,23 @@ struct LogCatchView: View {
                 .onEnded { _ in dragStartX = nil })
         }
         .ignoresSafeArea()
-        .onAppear { began = Date() }
+        .onAppear {
+            began = Date()
+            plan = Self.makePlan(count: count)
+        }
     }
 
     /// Spawn on schedule, catch or drop logs that reach the bag, finish when all are down.
     private func step(now: Date, size: CGSize, bagY: CGFloat) {
         guard !finished else { return }
-        // Spawn: one every spawnEvery seconds; the first two fall right into the bag's start spot
-        let due = min(count, Int(now.timeIntervalSince(began) / Self.spawnEvery) + 1)
-        while logs.count < due {
-            let i = logs.count
-            let x: CGFloat = i < 2 ? 0.5 : 0.15 + 0.7 * CGFloat((i * 7919 + 13) % 100) / 100
-            logs.append(Falling(id: i, x: x, start: now))
+        // Spawn on the plan
+        let elapsed = now.timeIntervalSince(began)
+        while logs.count < plan.count, plan[logs.count].at <= elapsed {
+            let p = plan[logs.count]
+            logs.append(Falling(id: logs.count, x: p.x, speed: p.speed, start: now))
         }
         for i in logs.indices where !logs[i].done {
-            let y = -Self.logSize + CGFloat(now.timeIntervalSince(logs[i].start)) * Self.fallSpeed * size.height
+            let y = -Self.logSize + CGFloat(now.timeIntervalSince(logs[i].start)) * logs[i].speed * size.height
             if y >= bagY - Self.bagSize * 0.3 && !logs[i].caught {
                 let reach = (Self.bagSize + Self.logSize) / 2 / size.width
                 if abs(logs[i].x - bagX) < reach {
@@ -137,7 +160,7 @@ struct LogCatchView: View {
             }
             if y > size.height + Self.logSize { logs[i].done = true }
         }
-        if logs.count == count && logs.allSatisfy(\.done) {
+        if !plan.isEmpty && logs.count == count && logs.allSatisfy(\.done) {
             finished = true
             let n = caught
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { onDone(n) }

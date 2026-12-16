@@ -321,6 +321,16 @@ class LocalStorageService: ObservableObject {
             userDefaults.removeObject(forKey: prefix + userId)
         }
     }
+
+    /// Testing only: everything a new player starts without, on this phone. Island stage swings
+    /// come back from the server for a signed-in account (only guests start truly fresh there).
+    func resetProgressForTesting(for userId: String) {
+        resetWorldForTesting(for: userId)
+        for prefix in [stageSwingsKeyPrefix, hotaruCountKeyPrefix, logCountKeyPrefix, logsCutKeyPrefix] {
+            userDefaults.removeObject(forKey: prefix + userId)
+        }
+        userDefaults.removeObject(forKey: sessionIntroSeenKey)
+    }
     #endif
 
     // MARK: - Shrine candles (lit with bottles of hotaru to open a north island stage)
@@ -484,7 +494,7 @@ class LocalStorageService: ObservableObject {
     func getLastSensorMode() -> SensorMode {
         guard let raw = userDefaults.string(forKey: lastSensorModeKey),
               let mode = SensorMode(rawValue: raw) else { return .phone }
-        return mode
+        return mode == .sensor && !SensorMode.sensorAvailable ? .phone : mode
     }
 
     func saveLastSensorMode(_ mode: SensorMode) {

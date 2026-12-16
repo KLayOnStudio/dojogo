@@ -81,8 +81,12 @@ class GameViewModel: ObservableObject {
     }
 
     func startSession(userId: String) {
-        let sensor = ShinaiSensorManager.shared
-        imuSource = sensorMode == .sensor && sensor.isConnected ? sensor : phoneIMU
+        // Only touch the sensor manager when it's used: creating it starts Bluetooth (and its prompt)
+        if sensorMode == .sensor, SensorMode.sensorAvailable, ShinaiSensorManager.shared.isConnected {
+            imuSource = ShinaiSensorManager.shared
+        } else {
+            imuSource = phoneIMU
+        }
 
         isSessionActive = true
         sessionStartTime = Date()

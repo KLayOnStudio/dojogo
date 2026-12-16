@@ -1,10 +1,23 @@
 import SwiftUI
+import Combine
+
+/// The sensor manager only when the sensor is available: creating it starts Bluetooth.
+private final class SensorBox: ObservableObject {
+    let manager: ShinaiSensorManager?
+    private var forward: AnyCancellable?
+    init() {
+        manager = SensorMode.sensorAvailable ? ShinaiSensorManager.shared : nil
+        forward = manager?.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
+    }
+}
 
 struct SensorModePickerView: View {
     @Binding var isPresented: Bool
     @State private var selected: SensorMode = LocalStorageService.shared.getLastSensorMode()
     @State private var showSensorSetup = false
-    @ObservedObject private var sensor = ShinaiSensorManager.shared
+    @StateObject private var box = SensorBox()
+    /// Only read once .sensor is selected, which needs the sensor available.
+    private var sensor: ShinaiSensorManager { box.manager! }
     let onConfirm: (SensorMode) -> Void
 
     /// The shinai sensor must be connected before a session can use it.
@@ -25,6 +38,7 @@ struct SensorModePickerView: View {
 
                     VStack(spacing: 10) {
                         ForEach(SensorMode.allCases, id: \.self) { mode in
+                            let comingSoon = mode == .sensor && !SensorMode.sensorAvailable
                             Button(action: { selected = mode }) {
                                 HStack {
                                     VStack(alignment: .leading, spacing: 4) {
@@ -35,6 +49,14 @@ struct SensorModePickerView: View {
                                             .opacity(0.7)
                                     }
                                     Spacer()
+                                    if comingSoon {
+                                        Text("COMING SOON")
+                                            .font(.pixelify(size: 10, weight: .bold))
+                                            .foregroundColor(.black)
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 3)
+                                            .background(Color.white.opacity(0.5))
+                                    } else {
                                     ZStack {
                                         RoundedRectangle(cornerRadius: 0)
                                             .stroke(selected == mode ? Color.yellow : Color.white.opacity(0.4), lineWidth: 1)
@@ -45,6 +67,7 @@ struct SensorModePickerView: View {
                                                 .frame(width: 12, height: 12)
                                         }
                                     }
+                                    }
                                 }
                                 .foregroundColor(selected == mode ? .white : .white.opacity(0.6))
                                 .padding(.horizontal, 20)
@@ -54,7 +77,9 @@ struct SensorModePickerView: View {
                                     RoundedRectangle(cornerRadius: 0)
                                         .stroke(selected == mode ? Color.yellow : Color.white.opacity(0.15), lineWidth: selected == mode ? 2 : 1)
                                 )
+                                .opacity(comingSoon ? 0.4 : 1)
                             }
+                            .disabled(comingSoon)
                         }
                     }
                     .padding(.horizontal, 32)
