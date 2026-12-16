@@ -34,13 +34,13 @@ def streak_double_score(day_swings):
     """'Train 3 days in a row and your swings count double.'
 
     day_swings: {date: swings that day}. Each day's swings count once, or twice from the
-    3rd consecutive day of a streak on, until the streak breaks (a day with no session).
-    Doubles already earned are kept.
+    3rd consecutive day of a streak on, until the streak breaks (a day without a swing:
+    a session with 0 swings doesn't count). Doubles already earned are kept.
     """
     score = 0
     streak = 0
     prev = None
-    for d in sorted(day_swings):
+    for d in sorted(d for d in day_swings if day_swings[d] > 0):
         streak = streak + 1 if prev is not None and (d - prev).days == 1 else 1
         score += day_swings[d] * (2 if streak >= 3 else 1)
         prev = d
@@ -187,7 +187,9 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
                 for s in sessions:
                     uid = s['user_id']
                     swings_map[uid] += int(s['swing_count'] or 0)
-                    dates_map[uid].append(s['session_date'])
+                    # From 2027, a day counts only with at least one swing (earlier campaigns: any session)
+                    if start < STREAK_DOUBLE_FROM or int(s['swing_count'] or 0) > 0:
+                        dates_map[uid].append(s['session_date'])
                     day_swings_map[uid][s['session_date']] += int(s['swing_count'] or 0)
 
                 scored = []

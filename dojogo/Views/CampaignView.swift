@@ -988,7 +988,7 @@ extension CampaignRulesSheet {
             .background(Color.white.opacity(0.05))
             .overlay(RoundedRectangle(cornerRadius: 0).stroke(Color.white.opacity(0.1), lineWidth: 1))
 
-            Text("100 swings a day: from the 3rd day in a row they count double, until you miss a day. Then start again.")
+            Text("100 swings a day: from the 3rd day in a row they count double, until you miss a day. Then start again. A day counts with at least one swing.")
                 .font(.pixelify(size: 10))
                 .foregroundColor(.gray)
         }
