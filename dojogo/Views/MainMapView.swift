@@ -254,7 +254,8 @@ struct MainMapView: View {
                         VStack(spacing: 4) {
                             CampaignIconView(
                                 isPlayingEnterAnim: isPlayingEnterAnim,
-                                enterFrameIndex: enterFrameIndex
+                                enterFrameIndex: enterFrameIndex,
+                                alwaysSakura: true   // memento of the first campaign
                             )
 
                             Text("CAMPAIGN")
@@ -1645,6 +1646,8 @@ struct CampaignIconView: View {
     let isPlayingEnterAnim: Bool
     let enterFrameIndex: Int
     var size: CGFloat = 100
+    /// The home island keeps the sakura all year, as a memento of the first campaign.
+    var alwaysSakura = false
 
     @State private var frameIndex = 0
     /// Winter (December–February): the snowman, for the Kangeiko campaign in January.
@@ -1674,10 +1677,14 @@ struct CampaignIconView: View {
             return snowStage < 4 ? "SnowGrow\(snowStage)_\($0)" : "SnowmanCampaign400_\($0)"
         }
     }
-    private let frames = CampaignIconView.idleFrames
-    private let enterFrames = (1...3).map {
-        guard isWinter else { return "CampaignEnter400_\($0)" }
-        return snowStage < 4 ? "SnowGrow\(snowStage)_\($0)" : "SnowmanEnter400_\($0)"
+    private var frames: [String] {
+        alwaysSakura ? (1...5).map { "SakuraCampaign400_\($0)" } : CampaignIconView.idleFrames
+    }
+    private var enterFrames: [String] {
+        (1...3).map {
+            guard Self.isWinter, !alwaysSakura else { return "CampaignEnter400_\($0)" }
+            return Self.snowStage < 4 ? "SnowGrow\(Self.snowStage)_\($0)" : "SnowmanEnter400_\($0)"
+        }
     }
     private let timer = Timer.publish(every: 0.15, on: .main, in: .common).autoconnect()
 
