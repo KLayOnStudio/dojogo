@@ -17,7 +17,7 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
         user_id = req.user_id
 
         rows = execute_query(
-            """SELECT u.id, u.nickname, u.user_number, u.kendo_rank, u.streak, u.total_count,
+            """SELECT u.id, u.nickname, u.user_number, u.kendo_rank, u.streak, u.total_count, u.avatar,
                       (SELECT MAX(s.created_at) FROM sessions s WHERE s.user_id = u.id) as last_session_date
                FROM friendships f
                JOIN users u ON u.id = CASE
@@ -37,7 +37,8 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
             "kendoRank": r["kendo_rank"],
             "streak": r["streak"],
             "totalCount": r["total_count"],
-            "lastSessionDate": datetime_to_timestamp(r["last_session_date"])
+            "lastSessionDate": datetime_to_timestamp(r["last_session_date"]),
+            "avatar": r.get("avatar") or "kendoka",   # OG name or custom "c1:" code
         } for r in rows]
 
         return func.HttpResponse(
